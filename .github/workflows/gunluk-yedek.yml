@@ -1,0 +1,44 @@
+# Her gece veritabanının şifreli yedeğini alır ve farklı bir firmadaki depoya (Cloudflare R2) yükler.
+# Gerekli GitHub "Secrets": DATABASE_URL, BACKUP_KEY, R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET
+# Secrets girilmeden bu iş kendini atlar.
+name: Günlük şifreli yedek
+on:
+  schedule:
+    - cron: '17 23 * * *'   # her gece 02:17 (Türkiye saati)
+  workflow_dispatch: {}
+permissions:
+  contents: read
+jobs:
+  yedek:
+    runs-on: ubuntu-24.04
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      BACKUP_KEY: ${{ secrets.BACKUP_KEY }}
+    steps:
+      - name: Ayarlar var mı?
+        id: chk
+        run: |
+          if [ -z "$DATABASE_URL" ] || [ -z "$BACKUP_KEY" ]; then echo "Yedek ayarları henüz girilmedi, atlanıyor."; echo "skip=1" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/checkout@v4
+        if: steps.chk.outputs.skip != '1'
+      - uses: actions/setup-node@v4
+        if: steps.chk.outputs.skip != '1'
+        with: { node-version: 22 }
+      - name: PostgreSQL 17 istemcisi
+        if: steps.chk.outputs.skip != '1'
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt noble-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client-17
+          echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
+      - name: Şifreli yedek al
+        if: steps.chk.outputs.skip != '1'
+        run: node scripts/backup.mjs yedek
+      - name: Cloudflare R2'ye yükle
+        if: steps.chk.outputs.skip != '1'
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+        run: aws s3 cp yedek/ "s3://${{ secrets.R2_BUCKET }}/veritabani/" --recursive --endpoint-url "https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com"

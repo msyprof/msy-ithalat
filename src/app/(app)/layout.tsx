@@ -1,0 +1,26 @@
+import { requireUser, POLICY } from '@/lib/auth';
+import { can, ROLE_LABELS } from '@/lib/roles';
+import { MODULES } from '@/lib/modules';
+import SideNav from '@/components/SideNav';
+import { IdleGuard } from '@/components/forms';
+import { logoutAction } from '@/app/actions';
+
+export const dynamic = 'force-dynamic';
+
+export default async function AppLayout({ children }: { children: React.ReactNode }) {
+  const me = await requireUser();
+  const mods = MODULES.filter(m => can(me.role, m.perm));
+  const initials = me.fullName.split(/\s+/).map(s => s[0]).slice(0, 2).join('').toLocaleUpperCase('tr');
+  return (<div className="app">
+    <aside className="side"><div className="brand"><b>MSY</b>İthalat</div><SideNav mods={mods} /></aside>
+    <main>
+      <div className="top">
+        <span className="pill n">Geliştirme sürümü · yalnızca örnek veri</span>
+        <div className="usr"><span className="nm">{me.fullName} · {ROLE_LABELS[me.role]}</span><span className="av">{initials}</span>
+          <form action={logoutAction}><button className="btn sm">Güvenli çıkış</button></form></div>
+      </div>
+      <div className="view">{children}</div>
+    </main>
+    <IdleGuard minutes={POLICY.idleMin} logout={logoutAction} />
+  </div>);
+}

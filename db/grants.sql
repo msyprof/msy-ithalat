@@ -1,0 +1,15 @@
+-- Uygulamanın bağlandığı kısıtlı rol (msy_app) için yetkiler.
+-- Her göçten (migration) sonra yeniden çalıştırılır.
+grant usage on schema msy to msy_app;
+grant select, insert, update, delete on msy.users, msy.sessions, msy.login_challenges to msy_app;
+grant select, insert on msy.audit_log to msy_app;           -- işlem kaydı: yalnızca okuma ve ekleme
+grant usage on all sequences in schema msy to msy_app;
+grant usage on type msy.kullanici_rolu to msy_app;
+revoke all on schema msy from public;
+-- Supabase'in web API rolleri (varsa) bu şemaya hiç erişemez:
+do $$ begin
+  if exists (select from pg_roles where rolname = 'anon') then
+    execute 'revoke all on schema msy from anon, authenticated';
+    execute 'revoke all on all tables in schema msy from anon, authenticated';
+  end if;
+end $$;
