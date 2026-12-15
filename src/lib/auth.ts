@@ -149,13 +149,17 @@ async function sendLoginCode(u: Pick<UserRow, 'id' | 'email' | 'full_name'>, ip:
   const id = randomUUID(), token = newToken(), code = newCode();
   await sql`insert into login_challenges (id, user_id, purpose, token_hash, code_hash, expires_at, ip, user_agent)
     values (${id}, ${u.id}, 'login', ${sha256(token)}, ${codeHash(code, id)}, now() + make_interval(mins => ${POLICY.codeMin}), ${ip}, ${ua.slice(0, 300)})`;
-  await sendMail({
+  try { await sendMail({
     to: u.email, subject: `MSY İthalat giriş kodunuz: ${code}`,
     text: `Giriş kodunuz: ${code}\nKod ${POLICY.codeMin} dakika geçerlidir ve yalnızca bir kez kullanılabilir.\nBu girişi siz yapmıyorsanız şifrenizi hemen değiştirin.`,
     html: layout('Giriş doğrulama kodu', `<p>Merhaba ${esc(u.full_name)},</p><p>MSY İthalat sistemine giriş için doğrulama kodunuz:</p>
       <p style="font-size:34px;letter-spacing:10px;font-weight:bold;background:#f6f7f9;border-left:5px solid #d0101a;padding:14px 18px;margin:16px 0">${code}</p>
       <p>Kod <b>${POLICY.codeMin} dakika</b> geçerlidir ve yalnızca bir kez kullanılabilir. Kodu kimseyle paylaşmayın.</p><p style="color:#5b6169;font-size:13px">İstek yapılan IP: ${esc(ip)}</p>`),
-  });
+  }); } catch (e) {
+    console.error('Kod e-postası gönderilemedi', e);
+    await sql`update login_challenges set consumed_at = now() where id = ${id}`;
+    return { error: 'Doğrulama kodu e-postası gönderilemedi. Birkaç dakika sonra tekrar deneyin.', restart: true };
+  }
   await audit(resend ? 'kod_yeniden_gonderildi' : 'sifre_dogru_kod_gonderildi', { userId: u.id, email: u.email, ip, ua });
   (await cookies()).set(name(PENDING), token, cookieOpts(POLICY.codeMin * 60 + 300));
   return null;
