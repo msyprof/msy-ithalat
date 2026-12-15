@@ -1,35 +1,51 @@
-import { requireUser, POLICY } from '@/lib/auth';
+import Link from 'next/link';
+import { requireUser } from '@/lib/auth';
 import { sql } from '@/lib/db';
-import { MODULES } from '@/lib/modules';
 import { can } from '@/lib/roles';
+import { loadAll } from '@/lib/files';
+import { PageHead, StatusPill, Empty } from '@/components/ui';
+import { STATUS, fmtUsd, fmtDate, daysUntil, num } from '@/lib/domain';
 
+type Alert = { r: boolean; t: string; s: string; href: string };
 export default async function Panel() {
   const me = await requireUser('panel');
-  const [u] = await sql`select last_login_at from users where id = ${me.id}`;
-  const [prev] = await sql`select at, ip from audit_log where user_id = ${me.id} and action = 'giris' order by at desc offset 1 limit 1`;
-  const [f] = await sql`select count(*)::int as n from audit_log where user_id = ${me.id} and action in ('giris_basarisiz','kod_hatali') and at > now() - interval '7 days'`;
-  const fmt = (d: Date) => new Intl.DateTimeFormat('tr-TR', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Istanbul' }).format(d);
-  const soon = MODULES.filter(m => m.stage && can(me.role, m.perm));
+  const all = await loadAll();
+  const [f7] = await sql`select count(*)::int as n from audit_log where (user_id = ${me.id} or lower(user_email) = ${me.email.toLowerCase()}) and action in ('giris_basarisiz','kod_hatali') and at > now() - interval '7 days'`;
+  const alerts: Alert[] = [];
+  for (const x of all) {
+    const no = x.f.file_no, base = `/dosyalar/${no}?sekme=`;
+    if (x.missing.length) alerts.push({ r: true, t: `${no}: ${x.missing.length} zorunlu belge eksik`, s: x.missing.slice(0, 3).map(m => m.label).join(', ') + (x.missing.length > 3 ? ` ve ${x.missing.length - 3} belge daha` : ''), href: base + 'belgeler' });
+    if (x.A.open.length) alerts.push({ r: true, t: `${no}: ${x.A.open.length} belge tutarsızlığı karar bekliyor`, s: x.A.open.slice(0, 2).map(c => c.label).join(' · '), href: base + 'kontrol' });
+    for (const c of x.A.certBad) alerts.push({ r: true, t: `${no}: ${c.doc} · ${c.label}`, s: c.note, href: base + 'kontrol' });
+    for (const c of x.A.labelBad) alerts.push({ r: false, t: `${no}: ${c.doc} · ${c.label} eksik`, s: 'Etiket incelemesi', href: base + 'kontrol' });
+    for (const p of x.payments) { const d = daysUntil(p.due_date); if (!p.paid_at && d != null && d <= 10) alerts.push({ r: d <= 5, t: `${no}: ${p.kind === 'kapora' ? 'Kapora' : p.kind === 'bakiye' ? 'Bakiye' : 'Ödeme'} ${d < 0 ? `${-d} gün gecikti` : `${d} gün içinde`}`, s: `${x.f.short_name} · ${fmtUsd(p.amount)} · vade ${fmtDate(p.due_date)}`, href: base + 'odemeler' }); }
+    if (x.f.status === 4 && x.f.eta && (daysUntil(x.f.eta) ?? 0) < -3) alerts.push({ r: false, t: `${no}: ${-(daysUntil(x.f.eta) ?? 0)} gündür limanda`, s: 'Ardiye süresine dikkat; belgeleri müşavire iletin.', href: base + 'gumruk' });
+    const err = x.docs.filter(d => d.ai_status === 'hata').length; if (err) alerts.push({ r: false, t: `${no}: ${err} belge okunamadı`, s: 'Belgeyi yeniden okutun veya değerleri elle girin.', href: base + 'belgeler' });
+  }
+  alerts.sort((a, b) => Number(b.r) - Number(a.r));
+  const active = all.filter(x => x.f.status < 6), sea = all.filter(x => x.f.status === 3 || x.f.status === 4);
+  const openPays = all.flatMap(x => x.payments.filter(p => !p.paid_at).map(p => ({ p, x }))).sort((a, b) => String(a.p.due_date ?? '9').localeCompare(String(b.p.due_date ?? '9')));
   return (<>
-    <div className="ph"><div><h1>Hoş geldiniz, {me.fullName.split(' ')[0]}</h1><p>Aşama 2: güvenli altyapı. İş modülleri sonraki aşamalarda bu ekrana eklenecek.</p></div></div>
-    <div className="g3" style={{ marginBottom: 16 }}>
-      <div className="kpi"><span>Bu giriş</span><b>{u?.last_login_at ? fmt(u.last_login_at) : '—'}</b><small>e-posta kodu ile doğrulandı</small></div>
-      <div className="kpi"><span>Önceki giriş</span><b>{prev ? fmt(prev.at) : 'İlk giriş'}</b><small>{prev ? `IP: ${prev.ip}` : ''}</small></div>
-      <div className={'kpi' + (f.n ? ' r' : '')}><span>Son 7 günde hatalı deneme</span><b>{f.n}</b><small>{f.n ? 'Ayrıntı: Güvenlik ekranı' : 'Sorun yok'}</small></div>
+    <PageHead title={`Hoş geldiniz, ${me.fullName.split(' ')[0]}`} sub={`Bugün ${fmtDate(new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul' }).format(new Date()))}`}>
+      {can(me.role, 'dosya') && <Link className="btn p" href="/dosyalar/yeni">+ Yeni ithalat</Link>}</PageHead>
+    <div className="kpis">
+      <div className="kpi"><span>Aktif ithalat dosyası</span><b>{active.length}</b><small>{all.length} dosya içinde</small></div>
+      <div className="kpi"><span>Denizde / limanda</span><b>{sea.length}</b><small>sevkiyat</small></div>
+      <div className={'kpi' + (alerts.length ? ' r' : '')}><span>Açık uyarı</span><b style={{ color: alerts.length ? 'var(--red)' : undefined }}>{alerts.length}</b><small>incelenmesi gereken</small></div>
+      <div className="kpi"><span>Ödenecek bakiye</span><b>{fmtUsd(openPays.reduce((s, o) => s + num(o.p.amount), 0))}</b><small>{openPays.length} ödeme bekliyor</small></div>
     </div>
+    <div className="stp">{STATUS.map((s, i) => { const c = all.filter(x => x.f.status === i).length; return <Link key={s} href={`/dosyalar?durum=${i}`} className={c && i < 6 ? 'h' : ''}><b>{c}</b>{s}</Link>; })}</div>
     <div className="g2">
-      <div className="card"><h2>Bu aşamada çalışan güvenlik önlemleri</h2><ul className="chk">
-        {[`Şifre + e-postaya gelen 6 haneli kod (${POLICY.codeMin} dk geçerli, tek kullanımlık)`,
-          `${POLICY.maxFail} hatalı denemede ${POLICY.lockMin} dakika kilit + e-posta uyarısı`,
-          `${POLICY.idleMin} dakika işlemsizlikte otomatik çıkış; en uzun oturum ${POLICY.absHours} saat`,
-          'Şifreler geri çevrilemez biçimde (bcrypt) saklanır',
-          'Rol ve yetki altyapısı (şimdilik tek kullanıcı: Yönetici)',
-          'Değiştirilemez işlem kaydı (kim, ne zaman, hangi IP)',
-          'Tarayıcı güvenlik başlıkları, arama motorlarına kapalı'].map(t => <li key={t}><em>✓</em>{t}</li>)}
-      </ul></div>
-      <div className="card"><h2>Sıradaki modüller</h2><div className="scroll"><table className="t"><tbody>
-        {soon.map(m => <tr key={m.slug}><td><b>{m.label}</b><div className="sml muted">{m.desc}</div></td><td><span className="pill n">Aşama {m.stage}</span></td></tr>)}
-      </tbody></table></div></div>
+      <div className="card"><h2 style={{ display: 'flex', justifyContent: 'space-between' }}>Dikkat gerektirenler <span className={'pill ' + (alerts.length ? 'r' : 'ok')}>{alerts.length}</span></h2>
+        {!alerts.length ? <Empty>Her şey yolunda görünüyor.</Empty> : alerts.slice(0, 14).map((a, i) => <Link key={i} className={'al' + (a.r ? ' r' : '')} href={a.href}><i /><div><b>{a.t}</b><span>{a.s}</span></div></Link>)}</div>
+      <div className="card"><h2 style={{ display: 'flex', justifyContent: 'space-between' }}>Yaklaşan ödemeler {can(me.role, 'odeme') && <Link className="btn sm" href="/odemeler">Tümü</Link>}</h2>
+        {!openPays.length ? <Empty>Bekleyen ödeme yok.</Empty> : <div className="scroll"><table className="t"><thead><tr><th>Dosya</th><th>Tür</th><th className="n">Tutar</th><th>Vade</th></tr></thead><tbody>
+          {openPays.slice(0, 6).map(({ p, x }) => { const d = daysUntil(p.due_date); return <tr key={p.id}><td><Link className="rowlink" href={`/dosyalar/${x.f.file_no}?sekme=odemeler`}>{x.f.file_no}</Link><div className="sml muted">{x.f.short_name}</div></td><td>{p.kind === 'kapora' ? 'Kapora' : p.kind === 'bakiye' ? 'Bakiye' : 'Diğer'}</td><td className="n">{fmtUsd(p.amount)}</td>
+            <td>{fmtDate(p.due_date)} {d != null && <span className={'pill ' + (d <= 5 ? 'r' : d <= 10 ? 'w' : 'n')}>{d < 0 ? `${-d} gün gecikti` : `${d} gün`}</span>}</td></tr>; })}</tbody></table></div>}
+        <h2 style={{ marginTop: 20 }}>Denizdeki ve limandaki sevkiyatlar</h2>
+        {!sea.length ? <Empty>Yok.</Empty> : <table className="t"><tbody>{sea.map(x => <tr key={x.f.id}><td><Link className="rowlink" href={`/dosyalar/${x.f.file_no}`}>{x.f.file_no}</Link><div className="sml muted">{x.f.container_no ?? x.f.container_type}</div></td><td className="sml">{x.f.pol} → {x.f.pod}</td><td>ETA {fmtDate(x.f.eta)}</td><td><StatusPill s={x.f.status} /></td></tr>)}</tbody></table>}
+      </div>
     </div>
+    <p className="note">Güvenlik: son 7 günde {f7.n} hatalı giriş denemesi. Ayrıntılar “Güvenlik ve yedek” ekranında.</p>
   </>);
 }

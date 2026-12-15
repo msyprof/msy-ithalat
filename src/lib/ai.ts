@@ -1,0 +1,68 @@
+import 'server-only';
+// Belgeleri yapay zekâ ile okuyup yapılandırılmış veriye çevirir.
+// Sağlayıcı: Anthropic Claude API (canlı) veya "mock" (yalnızca test: belgenin içine gömülü örnek veriyi okur).
+import readXlsxFile from 'read-excel-file/node';
+
+export type Extracted = Record<string, unknown> & { confidence?: number };
+
+const COMMON = `Return ONLY one JSON object, no prose. Use null for anything not present. Numbers as plain numbers (no thousands separators, dot decimal). Dates as YYYY-MM-DD. Keep model codes exactly as printed. Add "confidence" (0..1) for how sure you are overall and "notes" (short, Turkish) for anything unclear.`;
+const ITEMS = `"items": [{"model": string, "description": string, "qty": number, "unit_price": number|null, "amount": number|null, "cartons": number|null, "gross_weight_kg": number|null}]`;
+const PROMPTS: Record<string, string> = {
+  PI: `This is a Proforma Invoice from a Chinese supplier. Extract: {"doc_no","date","seller","buyer","currency","incoterm","port_of_loading","port_of_discharge","payment_terms", ${ITEMS}, "total_qty","total_amount"}.`,
+  CI: `This is a Commercial Invoice. Extract: {"doc_no","date","seller","buyer","currency","incoterm","port_of_loading","port_of_discharge","container_no","seal_no","vessel", ${ITEMS}, "total_qty","total_amount"}.`,
+  PL: `This is a Packing List. Extract: {"doc_no","date","seller","buyer","port_of_loading","port_of_discharge","container_no","seal_no", ${ITEMS}, "total_qty","packages","gross_weight_kg","net_weight_kg","cbm"}.`,
+  BL: `This is a Bill of Lading. Extract: {"bl_no","date","shipper","consignee","notify_party","vessel","voyage","port_of_loading","port_of_discharge","container_no","seal_no","packages","gross_weight_kg","cbm","description_of_goods","freight_terms"}.`,
+  KD: `This is a bank payment slip / SWIFT message (MT103) for an import payment. Extract: {"payment_date","amount","currency","sender","beneficiary","beneficiary_bank","reference","invoice_ref"}.`,
+  BD: `This is a bank payment slip / SWIFT message (MT103) for an import payment. Extract: {"payment_date","amount","currency","sender","beneficiary","beneficiary_bank","reference","invoice_ref"}.`,
+  CE: `This is an EU Declaration of Conformity (CE). Extract: {"cert_kind":"DoC","manufacturer","manufacturer_address","product_name","models_covered": string[],"directives": string[],"standards": string[],"issue_date","signatory"}.`,
+  TR: `This is a product test report or certificate (EMC / Machinery / LVD / RoHS etc.). Extract: {"cert_kind": one of "EMC","MD","LVD","RoHS","Battery","Other","report_no","issuer_lab","applicant","manufacturer","product_name","models_covered": string[],"standards": string[],"directives": string[],"issue_date","result": "pass"|"fail"|null}.`,
+  ET: `This is a photo of a product label or carton label of a power tool imported into Türkiye. Extract: {"label_type":"urun"|"koli","brand","model","voltage","power_or_speed","ce_mark": boolean,"weee_mark": boolean,"importer_info": boolean (name/address of the Turkish importer visible),"manufacturer_info": boolean,"batch_or_serial": boolean,"made_in","turkish_text": boolean,"qty_in_carton": number|null,"gross_weight_kg": number|null,"carton_no": string|null}.`,
+};
+export const aiSupportsType = (t: string) => t in PROMPTS;
+export const aiSupportsMime = (m: string) => /^(application\/pdf|image\/(jpeg|png|webp))$/.test(m) || m.includes('spreadsheetml');
+
+async function asContent(buf: Buffer, mime: string) {
+  if (mime === 'application/pdf') return [{ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: buf.toString('base64') } }];
+  if (mime.startsWith('image/')) return [{ type: 'image', source: { type: 'base64', media_type: mime, data: buf.toString('base64') } }];
+  if (mime.includes('spreadsheetml')) {
+    const sheets = await readXlsxFile(buf);
+    const text = sheets.map(s => `# Sayfa: ${s.sheet}\n` + s.data.slice(0, 400).map(r => r.map(c => c == null ? '' : String(c)).join('\t')).join('\n')).join('\n\n');
+    return [{ type: 'text', text: 'Spreadsheet content (tab separated):\n' + text.slice(0, 150_000) }];
+  }
+  throw new Error('Bu dosya türü yapay zekâ ile okunamıyor');
+}
+
+function parseJson(text: string): Extracted {
+  const a = text.indexOf('{'), b = text.lastIndexOf('}');
+  if (a < 0 || b < a) throw new Error('Yapay zekâ cevabı JSON değil');
+  return JSON.parse(text.slice(a, b + 1));
+}
+
+export function aiProvider() { return process.env.AI_PROVIDER === 'mock' ? 'mock' : process.env.ANTHROPIC_API_KEY ? 'anthropic' : 'yok'; }
+export const aiModel = () => process.env.AI_MODEL || 'claude-sonnet-5-5';
+
+export async function extract(docType: string, buf: Buffer, mime: string): Promise<{ data: Extracted; model: string }> {
+  const p = aiProvider();
+  if (p === 'mock') {
+    // Test modu: örnek belgelerin içine gömülü "MSY-MOCK-JSON:{...}:END" verisini okur. Gerçek belgede çalışmaz.
+    const m = buf.toString('latin1').match(/MSY-MOCK-JSON:(\{[\s\S]*?\}):END/);
+    if (!m) throw new Error('Test modunda yalnızca örnek belgeler okunabilir');
+    await new Promise(r => setTimeout(r, 300));
+    return { data: JSON.parse(Buffer.from(m[1], 'latin1').toString('utf8')), model: 'test-modu' };
+  }
+  if (p === 'yok') throw new Error('Yapay zekâ anahtarı (ANTHROPIC_API_KEY) henüz tanımlı değil');
+  const prompt = PROMPTS[docType];
+  if (!prompt) throw new Error('Bu belge türü için yapay zekâ okuması tanımlı değil');
+  const r = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: { 'x-api-key': process.env.ANTHROPIC_API_KEY!, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+    body: JSON.stringify({ model: aiModel(), max_tokens: 4000, temperature: 0,
+      system: 'You extract data from import/trade documents for an import management system. Be exact; never invent values.',
+      messages: [{ role: 'user', content: [...await asContent(buf, mime), { type: 'text', text: prompt + '\n' + COMMON }] }] }),
+    signal: AbortSignal.timeout(55_000),
+  });
+  if (!r.ok) throw new Error(`Yapay zekâ servisi hata verdi (${r.status})`);
+  const j = await r.json();
+  const text = (j.content ?? []).filter((c: { type: string }) => c.type === 'text').map((c: { text: string }) => c.text).join('');
+  return { data: parseJson(text), model: j.model ?? aiModel() };
+}

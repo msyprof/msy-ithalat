@@ -1,0 +1,29 @@
+import 'server-only';
+// Bir dosyanın tüm kontrollerini (belge karşılaştırma, ödeme, sertifika, etiket) tek yerde hesaplar.
+import { compareFile, comparePayments, type Check } from './compare';
+import { checkCertificate, checkLabel, type CItem } from './compliance';
+import { todayIst } from './domain';
+
+type AnyRec = Record<string, any>;
+export function latestByType(docs: AnyRec[]) {
+  const m: Record<string, AnyRec> = {};
+  for (const d of docs) if (d.ai_status === 'okundu' && d.ai_data && !d.deleted_at) if (!m[d.doc_type] || d.uploaded_at > m[d.doc_type].uploaded_at) m[d.doc_type] = d;
+  return m;
+}
+export function analyze(f: AnyRec, items: AnyRec[], docs: AnyRec[], payments: AnyRec[], decisions: AnyRec[]) {
+  const latest = latestByType(docs);
+  const data = Object.fromEntries(Object.entries(latest).map(([k, v]) => [k, v.ai_data]));
+  const checks: Check[] = [...compareFile({ items, container_no: f.container_no, pol: f.pol, pod: f.pod, incoterm: f.incoterm, currency: f.currency }, data), ...comparePayments(payments, data)];
+  const dec = new Map(decisions.map(d => [d.check_key, d]));
+  const models = [...new Set(items.map(i => String(i.model)))];
+  const cert: (CItem & { docId: string; name: string })[] = [];
+  for (const d of docs) if ((d.doc_type === 'CE' || d.doc_type === 'TR') && d.ai_status === 'okundu' && d.ai_data)
+    for (const c of checkCertificate(d.ai_data, models, f.supplier_name ?? '', todayIst())) cert.push({ ...c, docId: d.id, name: d.original_name });
+  const label: (CItem & { docId: string; name: string })[] = [];
+  for (const d of docs) if (d.doc_type === 'ET' && d.ai_status === 'okundu' && d.ai_data)
+    for (const c of checkLabel(d.ai_data, models)) label.push({ ...c, docId: d.id, name: d.original_name });
+  const bad = checks.filter(c => c.status === 'bad');
+  const open = bad.filter(c => !dec.has(c.key));
+  const pendingAi = docs.filter(d => d.ai_status === 'bekliyor' || d.ai_status === 'okunuyor').length;
+  return { checks, dec, bad, open, cert, label, certBad: cert.filter(c => c.status === 'bad'), labelBad: label.filter(c => c.status === 'bad'), pendingAi, latest };
+}

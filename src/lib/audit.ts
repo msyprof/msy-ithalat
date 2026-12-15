@@ -16,6 +16,16 @@ export const ACTION_LABELS: Record<string, string> = {
   sifre_sifirlandi: 'Şifre sıfırlandı',
   sifre_degistirildi: 'Şifre değiştirildi',
   yetkisiz_erisim: 'Yetkisiz sayfaya erişim denemesi',
+  tedarikci_eklendi: 'Tedarikçi eklendi', tedarikci_guncellendi: 'Tedarikçi güncellendi',
+  urun_eklendi: 'Ürün eklendi', urun_guncellendi: 'Ürün güncellendi',
+  dosya_olusturuldu: 'İthalat dosyası oluşturuldu', dosya_guncellendi: 'İthalat dosyası güncellendi',
+  durum_degisti: 'Dosya durumu değişti', kalem_guncellendi: 'Ürün kalemleri güncellendi',
+  belge_yuklendi: 'Belge yüklendi', belge_goruntulendi: 'Belge açıldı', belge_silindi: 'Belge çöp kutusuna taşındı', belge_geri_alindi: 'Belge çöp kutusundan geri alındı',
+  belge_okundu: 'Belge yapay zekâ ile okundu', belge_okunamadi: 'Belge okunamadı', okunan_deger_duzeltildi: 'Okunan değer elle düzeltildi',
+  kontrol_karari: 'Tutarsızlık kararı verildi',
+  odeme_guncellendi: 'Ödeme güncellendi', odeme_eklendi: 'Ödeme eklendi', maliyet_guncellendi: 'Maliyet bilgileri güncellendi',
+  gumruk_guncellendi: 'Gümrük bilgileri güncellendi', rapor_indirildi: 'Rapor indirildi',
+  aktarim_yapildi: 'Eski kayıtlar aktarıldı',
 };
 
 export async function audit(action: string, o: { userId?: string | null; email?: string | null; detail?: Record<string, unknown>; ip?: string | null; ua?: string | null } = {}) {

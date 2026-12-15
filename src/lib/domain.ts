@@ -1,0 +1,76 @@
+// İş kuralları: durumlar, belge türleri, zorunlu belgeler, ödeme planı, maliyet hesabı.
+// Bu dosya hem sunucuda hem tarayıcıda kullanılabilir (gizli bilgi içermez).
+
+export const STATUS = ['Sipariş', 'Üretim', 'Yükleme', 'Yolda', 'Limanda', 'Gümrükte', 'Teslim edildi'] as const;
+export const CUSTOMS = ['Başlamadı', 'Varış ihbarı', 'Belgeler müşavirde', 'Beyanname tescil', 'Hat / muayene', 'Vergi ödendi', 'Çekme izni'] as const;
+export const CONTAINER_TYPES = ['1×20GP', '1×40GP', '1×40HC', '2×40HC', 'LCL (parsiyel)'];
+export const INCOTERMS = ['FOB', 'EXW', 'CFR', 'CIF', 'DAP'];
+
+export type DocType = { code: string; label: string; stage: number; why: string; required: boolean; ai: boolean };
+export const DOC_TYPES: DocType[] = [
+  { code: 'PI', label: 'Proforma Invoice', stage: 0, why: 'Sipariş onayı ve ödeme planı için', required: true, ai: true },
+  { code: 'KD', label: 'Kapora dekontu', stage: 1, why: 'Üretime geçmeden önce', required: true, ai: true },
+  { code: 'CI', label: 'Commercial Invoice', stage: 2, why: 'Gümrük ve belge karşılaştırması için', required: true, ai: true },
+  { code: 'PL', label: 'Packing List', stage: 2, why: 'Ağırlık, koli ve konteyner kontrolü', required: true, ai: true },
+  { code: 'CE', label: 'CE Uygunluk Beyanı', stage: 2, why: 'Yüklemeden önce kontrol edilmeli', required: true, ai: true },
+  { code: 'TR', label: 'Test raporu (EMC / MD / LVD / RoHS)', stage: 2, why: 'Model kapsamı kontrolü', required: true, ai: true },
+  { code: 'ET', label: 'Ürün ve koli etiketi fotoğrafı', stage: 2, why: 'Yüklemeden önce etiket kontrolü', required: true, ai: true },
+  { code: 'BD', label: 'Bakiye dekontu', stage: 3, why: 'Yükleme öncesi ödeme', required: true, ai: true },
+  { code: 'BL', label: 'Bill of Lading', stage: 3, why: 'Malın gemiye yüklendiğini gösterir', required: true, ai: true },
+  { code: 'SG', label: 'Sigorta poliçesi', stage: 3, why: 'Deniz yolu taşıma sigortası', required: true, ai: false },
+  { code: 'VI', label: 'Varış ihbarı', stage: 4, why: 'Liman ve ardiye takibi', required: true, ai: false },
+  { code: 'MS', label: 'Menşe şahadetnamesi', stage: 4, why: 'Gümrük işlemleri için', required: true, ai: false },
+  { code: 'GB', label: 'Gümrük beyannamesi', stage: 6, why: 'Müşavirden alınır', required: true, ai: false },
+  { code: 'VD', label: 'Vergi dekontu', stage: 6, why: 'Maliyet hesabı için', required: true, ai: false },
+  { code: 'EK', label: 'Ek belge', stage: 99, why: 'Yazışma, fotoğraf, numune raporu vb.', required: false, ai: false },
+];
+export const docType = (c: string) => DOC_TYPES.find(d => d.code === c);
+export const requiredFor = (stage: number) => DOC_TYPES.filter(d => d.required && d.stage <= stage);
+export const missingFor = (stage: number, have: Set<string>) => requiredFor(stage).filter(d => !have.has(d.code));
+
+export const num = (v: unknown) => (v == null || v === '' ? 0 : Number(v));
+export const itemsTotal = (items: { qty: number | string; unit_price: number | string }[]) =>
+  Math.round(items.reduce((s, i) => s + num(i.qty) * num(i.unit_price), 0) * 100) / 100;
+
+/** %30 kapora + %70 bakiye planı. Kapora vadesi proforma + 5 gün, bakiye vadesi yükleme - 7 gün. */
+export function paymentPlan(total: number, depositPct: number, piDate: string | null, etd: string | null) {
+  const add = (d: string | null, n: number) => { if (!d) return null; const [y, m, dd] = d.split('-').map(Number); const x = new Date(Date.UTC(y, m - 1, dd + n)); return x.toISOString().slice(0, 10); };
+  const dep = Math.round(total * depositPct) / 100;
+  return [
+    { kind: 'kapora' as const, amount: dep, due: add(piDate, 5) },
+    { kind: 'bakiye' as const, amount: Math.round((total - dep) * 100) / 100, due: add(etd, -7) },
+  ];
+}
+
+export type CostInput = { freight_usd: number; insurance_usd: number; bank_usd: number; fx_rate: number; duty_try: number; broker_try: number; transport_try: number; other_try: number; alloc_method: 'deger' | 'agirlik' | 'adet' };
+export type CostItem = { model: string; qty: number; unit_price: number; unit_weight_kg: number };
+export function landedCost(items: CostItem[], c: CostInput) {
+  const fob = items.reduce((s, i) => s + i.qty * i.unit_price, 0);
+  const usdExtra = c.freight_usd + c.insurance_usd + c.bank_usd;
+  const tryExtra = c.duty_try + c.broker_try + c.transport_try + c.other_try;
+  const extra = usdExtra + (c.fx_rate > 0 ? tryExtra / c.fx_rate : 0);
+  const base = items.map(i => c.alloc_method === 'deger' ? i.qty * i.unit_price : c.alloc_method === 'agirlik' ? i.qty * (i.unit_weight_kg || 0) : i.qty);
+  const bs = base.reduce((a, b) => a + b, 0);
+  const rows = items.map((i, k) => {
+    const share = bs > 0 ? (extra * base[k] / bs) / i.qty : 0;
+    const unit = i.unit_price + share;
+    return { ...i, share, unit, unitTry: unit * c.fx_rate, lineTotal: unit * i.qty };
+  });
+  return { fob, usdExtra, tryExtra, extra, total: fob + extra, pct: fob ? extra / fob * 100 : 0, rows, missingFx: tryExtra > 0 && !(c.fx_rate > 0) };
+}
+
+/** ISO 6346 konteyner numarası kontrol hanesi doğrulaması (ör. MSKU1234565). */
+export function containerValid(no: string): boolean | null {
+  const s = (no || '').toUpperCase().replace(/[\s-]/g, '');
+  if (!/^[A-Z]{4}\d{7}$/.test(s)) return null;
+  const val = (ch: string) => { if (/\d/.test(ch)) return Number(ch); let v = ch.charCodeAt(0) - 55; v += Math.floor((v - 1) / 10); return v; };
+  let sum = 0; for (let i = 0; i < 10; i++) sum += val(s[i]) * 2 ** i;
+  return (sum % 11) % 10 === Number(s[10]);
+}
+
+export const fmtUsd = (n: number | string, d = 0) => '$' + Number(n || 0).toLocaleString('tr-TR', { minimumFractionDigits: d, maximumFractionDigits: d });
+export const fmtTry = (n: number | string) => '₺' + Number(n || 0).toLocaleString('tr-TR', { maximumFractionDigits: 0 });
+export const fmtNum = (n: number | string, d = 0) => Number(n || 0).toLocaleString('tr-TR', { minimumFractionDigits: d, maximumFractionDigits: d });
+export const fmtDate = (s: string | null | undefined) => s ? s.slice(0, 10).split('-').reverse().join('.') : '—';
+export function todayIst() { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul' }).format(new Date()); }
+export function daysUntil(s: string | null) { if (!s) return null; const t = todayIst(); return Math.round((Date.parse(s) - Date.parse(t)) / 864e5); }

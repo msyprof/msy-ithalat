@@ -7,7 +7,7 @@ const csp = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
   "font-src 'self'",
-  "connect-src 'self'",
+  "connect-src 'self' https://*.r2.cloudflarestorage.com",
   "frame-ancestors 'none'",
   "form-action 'self'",
   "base-uri 'self'",
@@ -20,9 +20,12 @@ const config: NextConfig = {
   serverExternalPackages: ['postgres'],
   async headers() {
     return [{
+      // Belge görüntüleme adresi kendi, daha sıkı (sandbox) güvenlik politikasını kullanır.
+      source: '/((?!belge/).*)',
+      headers: [{ key: 'Content-Security-Policy', value: csp }],
+    }, {
       source: '/:path*',
       headers: [
-        { key: 'Content-Security-Policy', value: csp },
         { key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains' },
         { key: 'X-Content-Type-Options', value: 'nosniff' },
         { key: 'X-Frame-Options', value: 'DENY' },

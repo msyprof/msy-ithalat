@@ -14,6 +14,9 @@ function make() {
     prepare: false,                 // Supabase bağlantı havuzu (pooler) ile uyumlu
     connection: { search_path: 'msy', application_name: 'msy-ithalat' },
     onnotice: () => {},
+    types: {
+      date: { to: 1082, from: [1082], serialize: (x: string) => x, parse: (x: string) => x },   // tarihleri saat dilimi kaymadan metin olarak al
+    },
   });
 }
 

@@ -1,0 +1,115 @@
+'use server';
+import { redirect } from 'next/navigation';
+import { revalidatePath } from 'next/cache';
+import { sql } from '@/lib/db';
+import { ctx, s, sn, sd, opt } from '@/lib/act';
+import { nextFileNo, syncPlan, loadFile } from '@/lib/files';
+import { STATUS, CUSTOMS, missingFor, num } from '@/lib/domain';
+import type { AState } from '@/components/ActionForm';
+
+type In = { model: string; description: string; qty: string; unit_price: string; gtip: string; unit_weight_kg: string };
+function parseItems(raw: string): { items?: { model: string; description: string | null; qty: number; unit_price: number; gtip: string | null; unit_weight_kg: number | null; sort: number }[]; error?: string } {
+  let arr: In[];
+  try { arr = JSON.parse(raw || '[]'); } catch { return { error: 'Kalemler okunamadı.' }; }
+  if (!Array.isArray(arr) || arr.length > 200) return { error: 'Kalem listesi geçersiz.' };
+  const n = (v: string) => { const x = Number(String(v ?? '').replace(/\s/g, '').replace(',', '.')); return Number.isFinite(x) ? x : NaN; };
+  const out = [];
+  for (const [i, r] of arr.entries()) {
+    const qty = n(r.qty), price = n(r.unit_price), kg = r.unit_weight_kg ? n(r.unit_weight_kg) : null;
+    if (!r.model?.trim()) continue;
+    if (!Number.isInteger(qty) || qty <= 0) return { error: `${r.model}: adet pozitif tam sayı olmalı.` };
+    if (!(price >= 0)) return { error: `${r.model}: birim fiyat geçersiz.` };
+    if (kg !== null && !(kg >= 0)) return { error: `${r.model}: ağırlık geçersiz.` };
+    out.push({ model: r.model.trim().toUpperCase().slice(0, 80), description: (r.description || '').trim().slice(0, 300) || null, qty, unit_price: price, gtip: (r.gtip || '').trim().slice(0, 20) || null, unit_weight_kg: kg, sort: i });
+  }
+  return { items: out };
+}
+
+async function fileIdByNo(no: string) {
+  const [f] = await sql`select id, status, file_no from import_files where file_no = ${no}`;
+  if (!f) throw new Error('Dosya bulunamadı');
+  return f;
+}
+
+export async function createFile(_: AState, fd: FormData): Promise<AState> {
+  const c = await ctx('dosya');
+  const supplier_id = s(fd, 'supplier_id', 40), title = s(fd, 'title', 200);
+  if (!/^[0-9a-f-]{36}$/.test(supplier_id)) return { error: 'Tedarikçi seçin.' };
+  if (title.length < 2) return { error: 'Konu yazın.' };
+  const p = parseItems(s(fd, 'items', 100000));
+  if (p.error) return { error: p.error };
+  const dep = sn(fd, 'deposit_pct') ?? 30;
+  if (!(dep >= 0 && dep <= 100)) return { error: 'Kapora oranı 0-100 arası olmalı.' };
+  const file_no = await nextFileNo();
+  const [f] = await sql`insert into import_files ${sql({
+    file_no, supplier_id, title, deposit_pct: dep, container_type: opt(s(fd, 'container_type', 30)), pol: opt(s(fd, 'pol', 60)), pod: opt(s(fd, 'pod', 60)),
+    incoterm: opt(s(fd, 'incoterm', 10)), pi_no: opt(s(fd, 'pi_no', 60)), pi_date: sd(fd, 'pi_date'), etd: sd(fd, 'etd'), eta: sd(fd, 'eta'), notes: opt(s(fd, 'notes', 2000)),
+  })} returning id`;
+  for (const it of p.items!) await sql`insert into import_items ${sql({ ...it, file_id: f.id })}`;
+  await sql`insert into import_costs (file_id) values (${f.id})`;
+  await syncPlan(f.id);
+  await c.log('dosya_olusturuldu', { dosya: file_no });
+  redirect(`/dosyalar/${file_no}?sekme=belgeler&yeni=1`);
+}
+
+export async function updateShipment(_: AState, fd: FormData): Promise<AState> {
+  const c = await ctx('dosya');
+  const f = await fileIdByNo(s(fd, 'no', 20));
+  const dep = sn(fd, 'deposit_pct') ?? 30;
+  if (!(dep >= 0 && dep <= 100)) return { error: 'Kapora oranı 0-100 arası olmalı.' };
+  const v = { title: s(fd, 'title', 200), deposit_pct: dep, container_type: opt(s(fd, 'container_type', 30)), container_no: opt(s(fd, 'container_no', 20).toUpperCase()),
+    seal_no: opt(s(fd, 'seal_no', 30)), vessel: opt(s(fd, 'vessel', 80)), pol: opt(s(fd, 'pol', 60)), pod: opt(s(fd, 'pod', 60)), incoterm: opt(s(fd, 'incoterm', 10)),
+    pi_no: opt(s(fd, 'pi_no', 60)), pi_date: sd(fd, 'pi_date'), etd: sd(fd, 'etd'), eta: sd(fd, 'eta'), notes: opt(s(fd, 'notes', 2000)), updated_at: sql`now()` };
+  if (v.title.length < 2) return { error: 'Konu boş olamaz.' };
+  await sql`update import_files set ${sql(v as never)} where id = ${f.id}`;
+  await syncPlan(f.id);
+  await c.log('dosya_guncellendi', { dosya: f.file_no });
+  revalidatePath(`/dosyalar/${f.file_no}`);
+  return { ok: 'Kaydedildi. Ödenmemiş taksitlerin vadeleri güncellendi.' };
+}
+
+export async function saveItems(_: AState, fd: FormData): Promise<AState> {
+  const c = await ctx('dosya');
+  const f = await fileIdByNo(s(fd, 'no', 20));
+  const p = parseItems(s(fd, 'items', 100000));
+  if (p.error) return { error: p.error };
+  await sql.begin(async tx => {
+    await tx`delete from import_items where file_id = ${f.id}`;
+    for (const it of p.items!) await tx`insert into import_items ${tx({ ...it, file_id: f.id })}`;
+  });
+  await syncPlan(f.id);
+  await c.log('kalem_guncellendi', { dosya: f.file_no, kalem: p.items!.length });
+  revalidatePath(`/dosyalar/${f.file_no}`);
+  return { ok: 'Kalemler kaydedildi. Ödenmemiş kapora/bakiye tutarları yeni toplama göre güncellendi.' };
+}
+
+export async function changeStatus(_: AState, fd: FormData): Promise<AState> {
+  const c = await ctx('dosya');
+  const no = s(fd, 'no', 20), dir = s(fd, 'dir', 10), force = fd.get('force') === '1';
+  const d = await loadFile(no);
+  if (!d) return { error: 'Dosya bulunamadı.' };
+  const to = dir === 'geri' ? d.f.status - 1 : d.f.status + 1;
+  if (to < 0 || to > 6) return { error: 'Bu yönde geçilecek durum yok.' };
+  if (dir !== 'geri') {
+    const m = missingFor(to, d.have);
+    if (m.length && !force) return { error: `“${STATUS[to]}” için eksik zorunlu belge: ${m.map(x => x.label).join(', ')}. Belgeler sekmesinden yükleyin ya da “Eksik belgeyle geçir” kutusunu işaretleyin.` };
+    if (to === 1 && !d.payments.find(p => p.kind === 'kapora' && p.paid_at) && !force) return { error: 'Üretime geçmeden önce %30 kaporanın ödendi olarak işaretlenmesi beklenir (Ödemeler sekmesi).' };
+    if (to === 3 && !d.payments.find(p => p.kind === 'bakiye' && p.paid_at) && !force) return { error: 'Yükleme sonrası “Yolda”ya geçmeden önce %70 bakiyenin ödenmiş olması beklenir (Ödemeler sekmesi).' };
+  }
+  await sql`update import_files set status = ${to}, updated_at = now() where id = ${d.f.id}`;
+  if (to >= 4 && num(d.f.customs_stage) === 0) await sql`update import_files set customs_stage = 1 where id = ${d.f.id}`;
+  await c.log('durum_degisti', { dosya: no, eski: STATUS[d.f.status], yeni: STATUS[to], eksik_belgeyle: force || undefined });
+  revalidatePath(`/dosyalar/${no}`);
+  return { ok: `Durum “${STATUS[to]}” yapıldı.` };
+}
+
+export async function updateCustoms(_: AState, fd: FormData): Promise<AState> {
+  const c = await ctx('gumruk');
+  const f = await fileIdByNo(s(fd, 'no', 20));
+  const stage = sn(fd, 'customs_stage') ?? 0;
+  if (!Number.isInteger(stage) || stage < 0 || stage > 6) return { error: 'Gümrük aşaması geçersiz.' };
+  await sql`update import_files set customs_stage = ${stage}, customs_decl_no = ${opt(s(fd, 'customs_decl_no', 40))}, customs_line = ${opt(s(fd, 'customs_line', 30))}, updated_at = now() where id = ${f.id}`;
+  await c.log('gumruk_guncellendi', { dosya: f.file_no, asama: CUSTOMS[stage] });
+  revalidatePath(`/dosyalar/${f.file_no}`);
+  return { ok: 'Gümrük bilgileri kaydedildi.' };
+}

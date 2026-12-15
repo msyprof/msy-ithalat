@@ -13,3 +13,5 @@ do $$ begin
     execute 'revoke all on all tables in schema msy from anon, authenticated';
   end if;
 end $$;
+grant select, insert, update, delete on msy.suppliers, msy.products, msy.import_files, msy.import_items, msy.check_decisions, msy.payments, msy.import_costs, msy.import_batches to msy_app;
+grant select, insert, update on msy.documents to msy_app;   -- belgeler silinmez, "çöp kutusuna" işaretlenir
