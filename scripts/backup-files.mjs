@@ -32,7 +32,7 @@ for (const d of docs) {
   if (!/^[a-z0-9/_-]+$/i.test(k) || k.includes('..')) { console.error('Geçersiz anahtar atlandı:', k); hata++; continue; }
   if (!d.recent) { atlanan++; manifest.push({ key: k, skipped: true }); continue; }
   const r = await fetch(`${base}/storage/v1/object/authenticated/${bucket}/${k}`, { headers });
-  if (!r.ok) { console.error(`İndirilemedi (${r.status}): ${k}`); hata++; continue; }
+  if (!r.ok) { const why = (await r.text().catch(() => '')).slice(0, 160); console.error(`İndirilemedi (${r.status}): ${k} ${why}`); hata++; if (hata >= 3 && yeni === 0) { console.error('İlk dosyalar indirilemedi; ayarlar kontrol edilmeli, durduruluyor.'); break; } continue; }
   const buf = Buffer.from(await r.arrayBuffer());
   // Doğrulama: şifreli biçim başlığı ve beklenen boyut (MSYD1 + 12 bayt IV + içerik + 16 bayt etiket)
   if (buf.subarray(0, 5).toString() !== 'MSYD1' || buf.length !== Number(d.size_bytes) + 33) { console.error('Dosya beklenen biçimde değil:', k); hata++; continue; }

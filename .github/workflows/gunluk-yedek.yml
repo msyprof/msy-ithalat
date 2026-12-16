@@ -46,6 +46,13 @@ jobs:
       - name: Yedeği doğrula (şifre çözme + içerik okuma)
         if: steps.chk.outputs.skip != '1'
         run: node scripts/restore.mjs "$(ls yedek/*.enc | head -1)" --dogrula
+      - name: Yedeği GitHub'da sakla (şifreli, 90 gün)
+        if: steps.chk.outputs.skip != '1'
+        uses: actions/upload-artifact@v4
+        with:
+          name: veritabani-yedegi
+          path: yedek/
+          retention-days: 90
       - name: Belge dosyalarını yedekle (şifreli hâlleriyle)
         id: belge
         if: steps.chk.outputs.skip != '1' && env.SUPABASE_SECRET_KEY != ''
@@ -64,13 +71,6 @@ jobs:
         with:
           name: belge-yedegi-${{ steps.belge.outputs.tur }}
           path: belge-yedegi/
-          retention-days: 90
-      - name: Yedeği GitHub'da sakla (şifreli, 90 gün)
-        if: steps.chk.outputs.skip != '1'
-        uses: actions/upload-artifact@v4
-        with:
-          name: veritabani-yedegi
-          path: yedek/
           retention-days: 90
       - name: Cloudflare R2'ye yükle (ayarlıysa)
         if: steps.chk.outputs.skip != '1' && env.R2_BUCKET != ''
