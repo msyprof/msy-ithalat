@@ -57,12 +57,21 @@ export async function extract(docType: string, buf: Buffer, mime: string): Promi
   const r = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: { 'x-api-key': process.env.ANTHROPIC_API_KEY!, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-    body: JSON.stringify({ model: aiModel(), max_tokens: 4000, temperature: 0,
+    body: JSON.stringify({ model: aiModel(), max_tokens: 4000,
       system: 'You extract data from import/trade documents for an import management system. Be exact; never invent values.',
       messages: [{ role: 'user', content: [...await asContent(buf, mime), { type: 'text', text: prompt + '\n' + COMMON }] }] }),
     signal: AbortSignal.timeout(55_000),
   });
-  if (!r.ok) throw new Error(`Yapay zekâ servisi hata verdi (${r.status})`);
+  if (!r.ok) {
+    let msg = '';
+    try { const e = await r.json(); msg = String(e?.error?.message ?? '').slice(0, 200); } catch { /* gövde okunamadı */ }
+    console.error('anthropic', r.status, msg);
+    const tr = /credit balance/i.test(msg) ? 'Claude hesabında kredi yok — Console > Billing bölümünden kredi yüklenmeli'
+      : /model/i.test(msg) ? 'Model adı geçersiz (AI_MODEL)'
+      : r.status === 401 ? 'API anahtarı geçersiz'
+      : r.status === 429 ? 'Kullanım sınırı aşıldı, biraz sonra tekrar deneyin' : '';
+    throw new Error(`Yapay zekâ servisi hata verdi (${r.status})${tr ? ': ' + tr : msg ? ': ' + msg : ''}`);
+  }
   const j = await r.json();
   const text = (j.content ?? []).filter((c: { type: string }) => c.type === 'text').map((c: { text: string }) => c.text).join('');
   return { data: parseJson(text), model: j.model ?? aiModel() };
