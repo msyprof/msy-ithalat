@@ -15,7 +15,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     <aside className="side"><div className="brand"><b>MSY</b>İthalat</div><SideNav mods={mods} /></aside>
     <main>
       <div className="top">
-        <span className="pill n">Geliştirme sürümü · yalnızca örnek veri</span>
+        {process.env.AI_PROVIDER === 'mock' ? <span className="pill w">Test modu · yapay zekâ yalnızca örnek belgeleri okur</span> : <span />}
         <div className="usr"><span className="nm">{me.fullName} · {ROLE_LABELS[me.role]}</span><span className="av">{initials}</span>
           <form action={logoutAction}><button className="btn sm">Güvenli çıkış</button></form></div>
       </div>
