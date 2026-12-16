@@ -26,6 +26,7 @@ export const ACTION_LABELS: Record<string, string> = {
   odeme_guncellendi: 'Ödeme güncellendi', odeme_eklendi: 'Ödeme eklendi', maliyet_guncellendi: 'Maliyet bilgileri güncellendi',
   gumruk_guncellendi: 'Gümrük bilgileri güncellendi', rapor_indirildi: 'Rapor indirildi',
   aktarim_yapildi: 'Eski kayıtlar aktarıldı',
+  yedek_indirildi: 'Tam yedek indirildi',
 };
 
 export async function audit(action: string, o: { userId?: string | null; email?: string | null; detail?: Record<string, unknown>; ip?: string | null; ua?: string | null } = {}) {

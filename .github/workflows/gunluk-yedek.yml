@@ -72,6 +72,20 @@ jobs:
           name: belge-yedegi-${{ steps.belge.outputs.tur }}
           path: belge-yedegi/
           retention-days: 90
+      - name: Tam yedek paketini hazırla (veritabanı + tüm belgeler)
+        if: steps.belge.outputs.tur == 'tam'
+        run: |
+          mkdir -p tam-yedek/veritabani tam-yedek/belgeler
+          cp yedek/*.enc tam-yedek/veritabani/
+          cp -r belge-yedegi/. tam-yedek/belgeler/
+          cp docs/GERI-YUKLEME.txt tam-yedek/
+      - name: Tam yedeği GitHub'da sakla (sistemdeki "Son yedeği indir" düğmesi bunu indirir)
+        if: steps.belge.outputs.tur == 'tam'
+        uses: actions/upload-artifact@v4
+        with:
+          name: tam-yedek
+          path: tam-yedek/
+          retention-days: 90
       - name: Cloudflare R2'ye yükle (ayarlıysa)
         if: steps.chk.outputs.skip != '1' && env.R2_BUCKET != ''
         env:

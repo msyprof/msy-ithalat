@@ -1,0 +1,14 @@
+MSY İthalat — Tam yedek
+
+Bu klasörde:
+  veritabani/  : veritabanının şifreli yedeği (.dump.enc). Açmak için BACKUP_KEY gerekir.
+  belgeler/    : tüm belge dosyaları, şifreli hâlleriyle. Açmak için STORAGE_KEY gerekir.
+  belgeler/liste.json : yedekteki belgelerin listesi ve parmak izleri.
+
+Bu dosyalar anahtarlar olmadan okunamaz. Anahtarları bu yedekle aynı yerde saklamayın.
+
+Geri yükleme (teknik destek tarafından yapılır):
+  1) Veritabanı: node scripts/restore.mjs <dosya.dump.enc> --dogrula   (önce kontrol)
+                 node scripts/restore.mjs <dosya.dump.enc>             (boş bir veritabanına)
+  2) Belgeler:   node scripts/restore-files.mjs belgeler --dene        (önce kontrol)
+                 node scripts/restore-files.mjs belgeler               (depoda eksik olanları yükler, üzerine yazmaz)
