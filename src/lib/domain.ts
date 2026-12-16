@@ -82,8 +82,9 @@ export function landedCost(items: CostItem[], c: CostInput) {
     const unit = i.unit_price + share;
     return { ...i, share, unit, unitTry: unit * c.fx_rate, lineTotal: unit * i.qty };
   });
-  const noWeight = c.alloc_method === 'agirlik' && items.some(i => !(i.unit_weight_kg > 0));
-  return { fob, usdExtra, tryExtra, excludedTry, excludedUsd, extra, total: fob + extra, pct: fob ? extra / fob * 100 : 0, rows, missingFx: tryExtra > 0 && !(c.fx_rate > 0), noWeight };
+  const noWeightModels = c.alloc_method === 'agirlik' ? items.filter(i => !(i.unit_weight_kg > 0)).map(i => i.model) : [];
+  const noWeight = noWeightModels.length > 0;
+  return { fob, usdExtra, tryExtra, excludedTry, excludedUsd, extra, total: fob + extra, pct: fob ? extra / fob * 100 : 0, rows, missingFx: tryExtra > 0 && !(c.fx_rate > 0), noWeight, noWeightModels };
 }
 
 /** ISO 6346 konteyner numarası kontrol hanesi doğrulaması (ör. MSKU1234565). */

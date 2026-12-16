@@ -49,7 +49,7 @@ export default function CostForm({ no, items, init, isFinal, saved }: { no: stri
       <label className="sml" style={{ display: 'flex', gap: 6, alignItems: 'center' }}><input type="checkbox" name="is_final" value="1" defaultChecked={isFinal} /> Kesinleşti (tahmini değil)</label>
     </div>
     {r.missingFx && <div className="amsg e">TL masrafları dolara çevirmek için kuru girin.</div>}
-    {r.noWeight && <div className="amsg e">Ağırlığa göre dağıtım için tüm kalemlerin birim ağırlığı girilmiş olmalı (Ürün kalemleri sekmesi).</div>}
+    {r.noWeight && <div className="amsg e">Ağırlığı girilmemiş kalem: {r.noWeightModels.join(', ')}. Bu kalemlere masraf payı düşmez. Ağırlığı Ürün kalemleri sekmesinden veya ürün kartından girin.</div>}
     <div className="kpis" style={{ marginTop: 14 }}>
       <div className="kpi"><span>Mal bedeli (FOB)</span><b>{fmtUsd(r.fob, 2)}</b></div>
       <div className="kpi"><span>Ek masraflar</span><b>{fmtUsd(r.extra, 2)}</b><small>{fmtUsd(r.usdExtra, 2)} + {fmtTry(r.tryExtra)}</small></div>
