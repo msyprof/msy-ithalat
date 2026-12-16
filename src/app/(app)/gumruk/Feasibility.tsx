@@ -1,0 +1,88 @@
+'use client';
+import { useEffect, useState } from 'react';
+import { feasibilityData } from './actions';
+import { parseNum } from '@/lib/num';
+
+// Kullanılabilir hacim/ağırlık: istif boşlukları düşülmüş yaklaşık değerler (tedarikçi yükleme planıyla teyit edilmeli)
+const CT = { '20GP': { cbm: 28, kg: 21500, l: "20' GP" }, '40GP': { cbm: 58, kg: 26500, l: "40' GP" }, '40HC': { cbm: 68, kg: 26500, l: "40' HC" } } as const;
+type CK = keyof typeof CT;
+const COSTS = [
+  ['liman', 'Gemi acentası, liman, THC, ordino (TL)'], ['antrepo', 'Antrepo / ardiye (TL)'], ['musavir', 'Gümrük müşaviri (TL)'],
+  ['tse', 'TSE / TAREKS denetim (TL)'], ['nakliye', 'İç lojistik: liman → depo (TL)'], ['diger', 'Diğer (TL)'],
+] as const;
+const n = (s: string, money = false) => { const x = parseNum(s, { money }); return x && Number.isFinite(x) ? x : 0; };
+const f2 = (x: number) => x.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const f0 = (x: number) => Math.round(x).toLocaleString('tr-TR');
+type Data = Awaited<ReturnType<typeof feasibilityData>>;
+
+/** 1 konteyner geliş maliyeti fizibilitesi. KDV indirilir / indirilemez iki senaryo. */
+export default function Feasibility({ code }: { code: string }) {
+  const [ct, setCt] = useState<CK>('40HC');
+  const [v, setV] = useState<Record<string, string>>({ price: '', upc: '', ckg: '', dim: '', fr: '', ins: '3', bank: '70', fx: '', gv: '', igv: '' });
+  const [data, setData] = useState<Data | null>(null); const [loading, setLoading] = useState(false);
+  useEffect(() => { let on = true; setLoading(true); feasibilityData(code, ct).then(d => { if (!on) return; setData(d); setLoading(false);
+    setV(o => ({ ...o, gv: d.duty.gv?.pct != null ? String(d.duty.gv.pct).replace('.', ',') : o.gv, igv: d.duty.igv?.pct != null ? String(d.duty.igv.pct).replace('.', ',') : (d.duty.igvSet ? '0' : o.igv),
+      ...Object.fromEntries(COSTS.map(([k]) => [k, o[k] || (d.costs.avg[k] ? f0(d.costs.avg[k]) : '')])) })); });
+    return () => { on = false; }; }, [code, ct]);
+  const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement>) => setV({ ...v, [k]: e.target.value });
+  const inp = (k: string, l: string, ph = '') => <div><label htmlFor={`fz-${k}`}>{l}</label><input id={`fz-${k}`} className="fi" inputMode="decimal" value={v[k] ?? ''} placeholder={ph} onChange={set(k)} /></div>;
+
+  const price = n(v.price), upc = Math.max(1, Math.round(n(v.upc) || 1)), ckg = n(v.ckg);
+  const dim = String(v.dim).split(/[x×*\s]+/).map(s => n(s)).filter(Boolean);
+  const cbm = dim.length === 3 ? dim[0] * dim[1] * dim[2] / 1e6 : 0;
+  const c = CT[ct]; const byV = cbm ? Math.floor(c.cbm / cbm) : 0, byW = ckg ? Math.floor(c.kg / ckg) : Infinity;
+  const cart = Math.min(byV, byW), units = cart * upc, fx = n(v.fx) || 0;
+  const fob = units * price, fr = n(v.fr, true), ins = fob * n(v.ins) / 1000, bank = n(v.bank, true);
+  const cif = fob + fr + ins, gv = cif * n(v.gv) / 100, igv = cif * n(v.igv) / 100;
+  const tl = (k: string) => fx ? n(v[k], true) / fx : 0;
+  const ag = tl('liman'), ant = tl('antrepo'), mus = tl('musavir'), tse = tl('tse'), nak = tl('nakliye'), oth = tl('diger');
+  const kdvBase = cif + gv + igv + ag + ant, kdv = kdvBase * 0.20;
+  const land = fob + fr + ins + bank + gv + igv + ag + ant + mus + tse + nak + oth, landK = land + kdv;
+  const ready = units > 0 && price > 0;
+  const Row = ({ a, b, x, s, bold }: { a: string; b: string; x: number; s: string; bold?: boolean }) => <tr style={bold ? { background: 'var(--bg)' } : undefined}><td>{bold ? <b>{a}</b> : a}</td><td className="sml muted">{b}</td><td className="n" style={{ fontWeight: bold ? 800 : 600 }}>${f2(x)}{fx ? <div className="sml muted" style={{ fontWeight: 400 }}>₺{f0(x * fx)}</div> : null}</td><td className="sml">{s}</td></tr>;
+  const gvSrc = data?.duty.gv ? `${data.duty.gv.set} · ${data.duty.gv.list}, Diğer Ülkeler sütunu` : data?.duty.gvSet ? 'Tabloda bu GTİP yok — oranı müşavirden alıp yazın' : 'Vergi tablosu yüklenmedi';
+  const igvSrc = data?.duty.igv ? `${data.duty.igv.set} · ${data.duty.igv.list}, Diğer Ülkeler sütunu` : data?.duty.igvSet ? 'İGV listesinde yok (uygulanmaz)' : 'İGV tablosu yüklenmedi';
+
+  return (<div className="feas">
+    <h3 style={{ fontSize: 15.5, margin: '14px 0 4px' }}>1 konteyner maliyet fizibilitesi · <span className="mono">{code.replace(/^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})$/, '$1.$2.$3.$4.$5')}</span> · Çin menşei</h3>
+    {data?.costs.files ? <p className="sml muted" style={{ marginTop: 0 }}>TL masraflar, {data.costs.files} geçmiş ithalat dosyanızdaki gerçekleşen tutarların ortalamasıyla dolduruldu{data.costs.sameType ? ' (aynı konteyner tipi)' : ''}. İsterseniz değiştirin.</p> : <p className="sml muted" style={{ marginTop: 0 }}>Masrafları kendi tekliflerinize göre yazın. Dosyaların Maliyet sekmesine gerçek masraf girdikçe burası otomatik dolacak.</p>}
+    <div className="form-grid feas-in">
+      {inp('price', 'Birim fiyat (USD, FOB) *')}{inp('upc', 'Koli içi adet *')}{inp('ckg', 'Koli brüt ağırlık (kg)')}
+      <div><label htmlFor="fz-dim">Koli ölçüsü (cm) E×B×Y *</label><input id="fz-dim" className="fi" value={v.dim} placeholder="ör. 105×36×40" onChange={set('dim')} /></div>
+      <div><label htmlFor="fz-ct">Konteyner</label><select id="fz-ct" className="fi" value={ct} onChange={e => setCt(e.target.value as CK)}>{Object.entries(CT).map(([k, x]) => <option key={k} value={k}>{x.l}</option>)}</select></div>
+      {inp('fx', 'Kur (1 USD = TL) *', 'ör. 42,80')}
+      {inp('fr', 'Navlun (USD)')}{inp('ins', 'Sigorta (‰, mal bedeline)')}{inp('bank', 'Banka / transfer (USD)')}
+      {COSTS.map(([k, l]) => <div key={k}>{inp(k, l)}</div>)}
+      {inp('gv', 'Gümrük vergisi (%)')}{inp('igv', 'İlave gümrük vergisi (%)')}
+    </div>
+    {loading && <p className="sml muted">Resmî oranlar getiriliyor…</p>}
+    {data && !data.duty.gvSet && <div className="amsg e">Gümrük vergisi tablosu yüklenmedi. Bu sayfanın üstündeki “Vergi oranı tabloları” bölümünden yükleyin; o zamana kadar oranı elle yazabilirsiniz.</div>}
+    {data?.duty.gv?.pct === null && <div className="amsg e">Bu GTİP için oran bileşik (ör. “{data.duty.gv.text}”). Yüzde olarak hesaplanamaz; müşavirle teyit edip yazın.</div>}
+    {!ready ? <p className="sml" style={{ color: 'var(--rk)' }}>Hesap için birim fiyat, koli içi adet ve koli ölçüsünü girin{!fx ? '; TL masraflar için kuru da yazın' : ''}.</p> : <>
+      <dl className="kv" style={{ marginTop: 12 }}><dt>Koli hacmi</dt><dd>{f2(cbm)} m³</dd><dt>Hacme göre</dt><dd>{f0(byV)} koli (kullanılabilir ~{c.cbm} m³)</dd><dt>Ağırlığa göre</dt><dd>{byW === Infinity ? '— (koli ağırlığı girilmedi)' : `${f0(byW)} koli (~${f0(c.kg)} kg)`}</dd><dt>Sığan</dt><dd>{f0(cart)} koli = <span style={{ color: 'var(--red)' }}>{f0(units)} adet</span> <span className="sml muted">({byW < byV ? 'ağırlık' : 'hacim'} sınırlıyor)</span></dd></dl>
+      <div className="scroll"><table className="t"><thead><tr><th>Kalem</th><th>Hesap</th><th className="n">Tutar</th><th>Kaynak</th></tr></thead><tbody>
+        <Row a="Mal bedeli (FOB)" b={`${f0(units)} adet × $${f2(price)}`} x={fob} s="Proforma" />
+        <Row a="Navlun" b="konteyner başına" x={fr} s="Navlun teklifi" />
+        <Row a="Sigorta" b={`${v.ins || 0}‰ × mal bedeli`} x={ins} s="Sigorta teklifi" />
+        <Row a="Gümrük kıymeti (CIF)" b="mal + navlun + sigorta" x={cif} s="" bold />
+        <Row a="Gümrük vergisi" b={`%${v.gv || 0} × CIF`} x={gv} s={gvSrc} />
+        <Row a="İlave gümrük vergisi" b={`%${v.igv || 0} × CIF`} x={igv} s={igvSrc} />
+        <Row a="Gemi acentası, liman, THC, ordino" b="TL → USD" x={ag} s="Acenta faturası" />
+        <Row a="Antrepo / ardiye" b="TL → USD" x={ant} s="Antrepo faturası" />
+        <Row a="Gümrük müşaviri" b="TL → USD" x={mus} s="Müşavir faturası" />
+        <Row a="TSE / TAREKS denetim" b="TL → USD" x={tse} s="Denetim ücreti" />
+        <Row a="İç lojistik (liman → depo)" b="TL → USD" x={nak} s="Nakliye teklifi" />
+        <Row a="Banka / transfer" b="" x={bank} s="Banka" />
+        {oth > 0 && <Row a="Diğer" b="TL → USD" x={oth} s="" />}
+        <Row a="KDV (ithalatta ödenir)" b="%20 × (CIF + GV + İGV + liman + antrepo)" x={kdv} s="KDV Kanunu md. 21" />
+        <Row a="Gümrükte ödenecek vergiler" b="GV + İGV + KDV" x={gv + igv + kdv} s="" bold />
+      </tbody></table></div>
+      <div className="feas-sum">
+        <div className="gres ok"><div className="sml muted">KDV indirilirse · konteyner maliyeti</div><b>${f0(land)}</b>{fx ? <div className="sml">₺{f0(land * fx)}</div> : null}<div className="sml" style={{ marginTop: 4 }}>Adet başı <b>${f2(land / units)}</b>{fx ? ` · ₺${f2(land / units * fx)}` : ''}</div><div className="sml muted">FOB'a göre +%{f2((land - fob) / fob * 100)}</div></div>
+        <div className="gres bad"><div className="sml muted">KDV indirilemezse · konteyner maliyeti</div><b>${f0(landK)}</b>{fx ? <div className="sml">₺{f0(landK * fx)}</div> : null}<div className="sml" style={{ marginTop: 4 }}>Adet başı <b>${f2(landK / units)}</b>{fx ? ` · ₺${f2(landK / units * fx)}` : ''}</div><div className="sml muted">FOB'a göre +%{f2((landK - fob) / fob * 100)}</div></div>
+        <div className="gres w"><div className="sml muted">Konteyner için gereken nakit</div><b>${f0(landK)}</b>{fx ? <div className="sml">₺{f0(landK * fx)}</div> : null}<div className="sml muted" style={{ marginTop: 4 }}>KDV dahil; KDV sonradan indirilse bile önce ödenir</div></div>
+      </div>
+      <p className="note">Konteyner kapasitesi yaklaşıktır; tedarikçinin yükleme planıyla teyit edin. Vergi oranları resmî tablolardan alınır; damping veya gözetim önlemi varsa aşağıdaki yükümlülük listesinde belirtilir ve buraya ayrıca eklenmelidir. Son kontrolü müşavirinizle yapın.</p>
+    </>}
+  </div>);
+}

@@ -17,3 +17,5 @@ grant select, insert, update, delete on msy.suppliers, msy.products, msy.import_
 grant select, insert, update on msy.documents to msy_app;   -- belgeler silinmez, "çöp kutusuna" işaretlenir
 grant select, insert, update, delete on msy.tariff_versions, msy.tariff_lines, msy.tariff_alerts to msy_app;
 grant select, insert, update on msy.gtip_checks to msy_app;    -- GTİP kontrol kayıtları silinmez
+grant select, insert, update, delete on msy.duty_sets, msy.duty_rates to msy_app;
+grant select, insert on msy.gtip_obligations to msy_app;

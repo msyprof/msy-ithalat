@@ -37,3 +37,23 @@ export async function resolveAlert(fd: FormData) {
   await c.log('tarife_uyarisi_kapatildi', { id });
   revalidatePath('/gumruk');
 }
+
+import { dutyFor, costDefaults, obligationsFor, recognizeImage } from '@/lib/feasibility';
+export async function feasibilityData(code: string, container: string) {
+  await ctx('gumruk');
+  const [duty, costs] = await Promise.all([dutyFor(code), costDefaults(container)]);
+  return { duty, costs };
+}
+export async function researchObligations(code: string, name: string, specs: string, fresh = false) {
+  const c = await ctx('gumruk');
+  try {
+    const r = await obligationsFor(code, String(name).slice(0, 300), String(specs ?? '').slice(0, 1500), c.me.id, fresh);
+    if (!r.cached) await c.log('yukumluluk_arastirildi', { gtip: code });
+    return { ok: r };
+  } catch (e) { return { error: (e as Error).message }; }
+}
+export async function recognizeProduct(b64: string, mime: string) {
+  const c = await ctx('gumruk');
+  try { const r = await recognizeImage(String(b64), String(mime)); await c.log('fotograftan_tanima', { ad: r.name }); return { ok: r }; }
+  catch (e) { return { error: (e as Error).message }; }
+}

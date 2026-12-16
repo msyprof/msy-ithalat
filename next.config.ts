@@ -18,6 +18,7 @@ const config: NextConfig = {
   poweredByHeader: false,
   reactStrictMode: true,
   serverExternalPackages: ['postgres'],
+  experimental: { serverActions: { bodySizeLimit: '4mb' } }, // ürün fotoğrafı (küçültülmüş) için
   async headers() {
     return [{
       // Belge görüntüleme adresi kendi, daha sıkı (sandbox) güvenlik politikasını kullanır.

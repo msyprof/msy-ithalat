@@ -61,13 +61,13 @@ export async function extract(docType: string, buf: Buffer, mime: string): Promi
 }
 
 /** Claude'a tek mesaj gönderir, metin cevabı döndürür. Hata mesajları Türkçe. */
-export async function callClaude(content: unknown[], system: string, maxTokens = 2000): Promise<{ text: string; model: string }> {
+export async function callClaude(content: unknown[], system: string, maxTokens = 2000, extra: { tools?: unknown[]; timeoutMs?: number } = {}): Promise<{ text: string; model: string; content: Record<string, unknown>[] }> {
   if (aiProvider() !== 'anthropic') throw new Error('Yapay zekâ anahtarı (ANTHROPIC_API_KEY) henüz tanımlı değil');
   const r = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: { 'x-api-key': process.env.ANTHROPIC_API_KEY!, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-    body: JSON.stringify({ model: aiModel(), max_tokens: maxTokens, system, messages: [{ role: 'user', content }] }),
-    signal: AbortSignal.timeout(55_000),
+    body: JSON.stringify({ model: aiModel(), max_tokens: maxTokens, system, messages: [{ role: 'user', content }], ...(extra.tools ? { tools: extra.tools } : {}) }),
+    signal: AbortSignal.timeout(extra.timeoutMs ?? 55_000),
   });
   if (!r.ok) {
     let msg = '';
@@ -81,5 +81,5 @@ export async function callClaude(content: unknown[], system: string, maxTokens =
   }
   const j = await r.json();
   const text = (j.content ?? []).filter((c: { type: string }) => c.type === 'text').map((c: { text: string }) => c.text).join('');
-  return { text, model: j.model ?? aiModel() };
+  return { text, model: j.model ?? aiModel(), content: j.content ?? [] };
 }

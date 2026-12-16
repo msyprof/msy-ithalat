@@ -14,6 +14,8 @@ export default async function Page() {
   await requireUser('gumruk');
   const rows = await sql`select f.*, s.short_name, (select count(*)::int from import_items i where i.file_id = f.id and i.gtip is null) as no_gtip from import_files f join suppliers s on s.id = f.supplier_id where f.status >= 3 order by f.eta desc nulls last`;
   const [ver] = await sql`select v.*, u.full_name from tariff_versions v left join users u on u.id = v.loaded_by where v.is_active order by v.id desc limit 1`;
+  const dsets = await sql`select kind, name, row_count, loaded_at from duty_sets where is_active`;
+  const ds = (k: string) => dsets.find(d => d.kind === k);
   const alerts = await sql`select a.*, p.model, p.id as pid, v.name as vname from tariff_alerts a join products p on p.id = a.product_id join tariff_versions v on v.id = a.version_id where a.resolved_at is null order by a.created_at desc`;
   const checks = await sql`select c.*, v.name as vname, u.full_name from gtip_checks c left join tariff_versions v on v.id = c.version_id left join users u on u.id = c.checked_by order by c.checked_at desc limit 40`;
   const noCheck = await sql`select id, model, gtip from products where gtip_approved_at is null order by model`;
@@ -21,9 +23,15 @@ export default async function Page() {
     <div className="card" style={{ marginBottom: 16 }}><h2><span>Resmî tarife cetveli</span>{ver ? <span className="pill ok">Yüklü</span> : <span className="pill r">Yüklenmedi</span>}</h2>
       {ver ? <dl className="kv"><dt>Sürüm</dt><dd>{ver.name}</dd><dt>Kaynak</dt><dd className="sml">{ver.source}</dd><dt>İçerik</dt><dd>{Number(ver.leaf_count).toLocaleString('tr-TR')} adet 12 haneli GTİP</dd><dt>Yüklenme</dt><dd>{new Date(ver.loaded_at).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' })} · {ver.full_name ?? '—'}</dd></dl>
         : <p className="sml" style={{ marginTop: 0 }}>GTİP kontrolünün çalışması için resmî cetvelin bir kez yüklenmesi gerekir. Her yıl yeni cetvel yayınlandığında (genellikle 30–31 Aralık) yenisini yükleyin; kayıtlı ürünler otomatik yeniden kontrol edilir.</p>}
-      <TariffUpload startOpen={!ver} label={ver ? 'Yeni yılın cetvelini yükle' : 'Yükleme adımları'} suggest={`${new Date().getMonth() === 11 && new Date().getDate() >= 25 ? new Date().getFullYear() + 1 : new Date().getFullYear()} TGTC`} />
+      <TariffUpload kind="tgtc" startOpen={!ver} label={ver ? 'Yeni yılın cetvelini yükle' : 'Yükleme adımları'} suggest={`${new Date().getMonth() === 11 && new Date().getDate() >= 25 ? new Date().getFullYear() + 1 : new Date().getFullYear()} TGTC`} />
     </div>
-    {ver && <div className="card" style={{ marginBottom: 16 }}><h2>Serbest GTİP sorgulama</h2><FreeGtip /></div>}
+    <div className="card" style={{ marginBottom: 16 }}><h2><span>Vergi oranı tabloları (Çin = Diğer Ülkeler)</span>{ds('rejim') && ds('igv') ? <span className="pill ok">Yüklü</span> : <span className="pill w">Eksik</span>}</h2>
+      <p className="sml muted" style={{ marginTop: -4 }}>Maliyet fizibilitesindeki gümrük vergisi ve ilave gümrük vergisi oranları bu resmî tablolardan alınır. Bakanlık tabloları yıl içinde günceller; güncellendiğinde yenisini yükleyin.</p>
+      {(['rejim', 'igv'] as const).map(k => { const d = ds(k); return <div key={k} style={{ borderTop: '1px solid var(--ln)', paddingTop: 8, marginTop: 8 }}>
+        <div className="sml"><b>{k === 'rejim' ? 'Gümrük vergisi · İthalat Rejimi Kararı ekli listeler' : 'İlave gümrük vergisi · İGV Kararı tabloları'}</b>{d ? <> — {d.name} · {Number(d.row_count).toLocaleString('tr-TR')} GTİP · {new Date(d.loaded_at).toLocaleDateString('tr-TR')}</> : <span style={{ color: 'var(--rk)' }}> — yüklenmedi</span>}</div>
+        <TariffUpload kind={k} startOpen={!d} label={d ? 'Güncel tabloyu yükle' : 'Yükleme adımları'} suggest={k === 'rejim' ? `İthalat Rejimi ${new Date().getFullYear()}` : `İGV ${new Date().getFullYear()}`} /></div>; })}
+    </div>
+    {ver && <div className="card" style={{ marginBottom: 16 }}><h2>Serbest GTİP sorgulama ve konteyner maliyet fizibilitesi</h2><FreeGtip /></div>}
     {alerts.length > 0 && <div className="card" style={{ marginBottom: 16, borderLeft: '4px solid var(--red)' }}><h2><span>Tarife değişikliği uyarıları</span><span className="pill r">{alerts.length}</span></h2>
       <p className="sml muted" style={{ marginTop: -4 }}>Hiçbir kod otomatik değiştirilmedi. Ürüne girip GTİP kontrolünü yeniden çalıştırın ve onaylayın.</p>
       <div className="scroll"><table className="t"><thead><tr><th>Ürün</th><th>Kayıtlı GTİP</th><th>Durum</th><th>Ayrıntı</th><th></th></tr></thead><tbody>

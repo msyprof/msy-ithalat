@@ -1,0 +1,86 @@
+import 'server-only';
+// Maliyet fizibilitesi için veri: resmî vergi oranları, geçmiş masraf ortalamaları, yükümlülük araştırması, fotoğraftan tanıma.
+import { sql } from './db';
+import { aiProvider, callClaude } from './ai';
+import { dotted } from './tariff-parse';
+
+const digits = (c: unknown) => String(c ?? '').replace(/\D/g, '');
+export type Rate = { pct: number | null; text: string; list: string; set: string; loaded: string } | null;
+
+/** GTİP için Çin (Diğer Ülkeler) sütunundaki gümrük vergisi ve ilave gümrük vergisi. */
+export async function dutyFor(code: string) {
+  const d = digits(code);
+  const sets = await sql`select id, kind, name, loaded_at from duty_sets where is_active`;
+  const out: { gv: Rate; igv: Rate; gvSet: string | null; igvSet: string | null } = { gv: null, igv: null, gvSet: null, igvSet: null };
+  for (const s of sets) {
+    const [r] = await sql`select rate_text, rate_pct, list_name from duty_rates where set_id = ${s.id} and code = ${d}`;
+    const rate: Rate = r ? { pct: r.rate_pct == null ? null : Number(r.rate_pct), text: r.rate_text, list: r.list_name, set: s.name, loaded: new Date(s.loaded_at).toISOString() } : null;
+    if (s.kind === 'rejim') { out.gv = rate; out.gvSet = s.name; } else { out.igv = rate; out.igvSet = s.name; }
+  }
+  return out;
+}
+
+/** Geçmiş ithalat dosyalarındaki gerçekleşen masrafların konteyner başına ortalaması (TL). Aynı konteyner tipi varsa yalnız onlar. */
+export async function costDefaults(container: string) {
+  const rows = await sql`select f.container_type, c.fx_rate, c.lines from import_costs c join import_files f on f.id = c.file_id where jsonb_array_length(c.lines) > 0`;
+  const norm = (x: unknown) => String(x ?? '').toUpperCase().replace(/[^0-9A-Z]/g, '');
+  const want = norm(container);
+  const same = rows.filter(r => norm(r.container_type).includes(want));
+  const use = same.length ? same : rows;
+  const sum: Record<string, number> = {};
+  for (const r of use) {
+    const fx = Number(r.fx_rate) || 0;
+    for (const l of r.lines as { cat: string; amount: number; cur: string }[]) {
+      const tl = l.cur === 'USD' ? (fx ? l.amount * fx : 0) : l.amount;
+      sum[l.cat] = (sum[l.cat] ?? 0) + tl;
+    }
+  }
+  const avg: Record<string, number> = {};
+  for (const k in sum) avg[k] = Math.round(sum[k] / use.length);
+  return { avg, files: use.length, sameType: same.length > 0 };
+}
+
+export type Obligation = { title: string; status: 'zorunlu' | 'kontrol' | 'yok'; detail: string; source: string; url?: string };
+const OB_SYSTEM = 'Türkiye ithalat mevzuatı araştırma asistanısın. Yalnızca resmî kaynaklara (Resmî Gazete, Ticaret Bakanlığı, TSE, mevzuat.gov.tr, ilgili bakanlıklar) dayan. Emin olmadığın şeyi "kontrol" olarak işaretle, uydurma. Cevabın sonunda yalnızca istenen JSON olsun. Metinler Türkçe ve kısa.';
+
+/** GTİP için ithalatta aranan belge ve denetimler (TAREKS/TSE, CE, ölçüm raporları, damping, gözetim...). Resmî sitelerde web araması yapar; 30 gün saklar. */
+export async function obligationsFor(code: string, name: string, specs: string, userId: string, fresh = false) {
+  const d = digits(code);
+  if (d.length !== 12) throw new Error('Yükümlülük araştırması için 12 haneli GTİP gerekli.');
+  if (!fresh) {
+    const [c] = await sql`select * from gtip_obligations where code = ${d} and created_at > now() - interval '30 days' order by created_at desc limit 1`;
+    if (c) return { items: c.items as Obligation[], sources: c.sources as { url: string; title: string }[], summary: c.summary as string, at: new Date(c.created_at).toISOString(), cached: true };
+  }
+  let items: Obligation[]; let sources: { url: string; title: string }[] = []; let summary = ''; let model = 'test-modu';
+  if (aiProvider() === 'mock') {
+    items = [{ title: 'TAREKS ürün güvenliği denetimi', status: 'zorunlu', detail: 'Test modu örneği.', source: 'ÜGD 2026/32' }];
+    summary = 'Test modu.';
+  } else {
+    const q = `GTİP: ${dotted(d)}\nÜrün: ${name}\nTeknik özellikler: ${specs || '—'}\nMenşe: Çin Halk Cumhuriyeti\n\nBu ürünü Türkiye'ye ithal ederken güncel (${new Date().getFullYear()}) mevzuata göre gereken belge, izin ve denetimleri araştır:\n- Ürün güvenliği denetimi (hangi ÜGD tebliği, TAREKS, denetim kuruluşu: TSE vb.)\n- CE işareti, uygunluk beyanı ve hangi yönetmelikler (makine, EMC, LVD, gürültü, emisyon vb.)\n- Ölçüm/test raporu gereklilikleri (ör. gürültü ölçümü, egzoz emisyonu)\n- Türkçe kullanım kılavuzu, garanti belgesi, satış sonrası hizmet\n- Çin menşei için damping, gözetim veya ek mali yükümlülük\n- Varsa diğer izin/lisanslar\nSonunda yalnızca şu JSON'u ver: {"items":[{"title":string,"status":"zorunlu"|"kontrol"|"yok","detail":string,"source":string,"url":string}],"summary":string}`;
+    const tools = [{ type: 'web_search_20250305', name: 'web_search', max_uses: 5, allowed_domains: ['resmigazete.gov.tr', 'ticaret.gov.tr', 'tse.org.tr', 'mevzuat.gov.tr', 'sanayi.gov.tr', 'csb.gov.tr', 'tareks.ticaret.gov.tr'] }];
+    let r;
+    try { r = await callClaude([{ type: 'text', text: q }], OB_SYSTEM, 4000, { tools, timeoutMs: 58_000 }); }
+    catch (e) { const m = (e as Error).message; throw new Error(/web_search|tool/i.test(m) ? 'Yapay zekâ hesabında web araması kapalı. Anthropic Console > Settings > Privacy bölümünden “Web search” açılmalı.' : m); }
+    model = r.model;
+    for (const b of r.content) for (const c of ((b.citations as { url?: string; title?: string }[]) ?? [])) if (c.url && !sources.some(s => s.url === c.url)) sources.push({ url: c.url, title: String(c.title ?? c.url).slice(0, 200) });
+    const t = r.text.replace(/```(?:json)?/gi, ''); const a = t.lastIndexOf('{"items"') >= 0 ? t.lastIndexOf('{"items"') : t.indexOf('{'), b2 = t.lastIndexOf('}');
+    let j: { items?: Obligation[]; summary?: string } = {};
+    try { j = JSON.parse(t.slice(a, b2 + 1)); } catch { throw new Error('Araştırma sonucu okunamadı. Tekrar deneyin.'); }
+    items = (j.items ?? []).slice(0, 15).map(x => ({ title: String(x.title ?? '').slice(0, 160), status: (['zorunlu', 'kontrol', 'yok'].includes(x.status) ? x.status : 'kontrol') as Obligation['status'], detail: String(x.detail ?? '').slice(0, 600), source: String(x.source ?? '').slice(0, 300), url: /^https:\/\/([a-z0-9-]+\.)*(gov\.tr|tse\.org\.tr)\//i.test(String(x.url ?? '')) ? String(x.url) : undefined }));
+    summary = String(j.summary ?? '').slice(0, 800);
+  }
+  const [row] = await sql`insert into gtip_obligations ${sql({ code: d, items: sql.json(items as never), sources: sql.json(sources.slice(0, 12) as never), summary, ai_model: model, created_by: userId })} returning created_at`;
+  return { items, sources: sources.slice(0, 12), summary, at: new Date(row.created_at).toISOString(), cached: false };
+}
+
+/** Ürün fotoğrafından ad, marka, model ve teknik özellik önerisi. Fotoğraf saklanmaz. */
+export async function recognizeImage(b64: string, mime: string) {
+  if (!/^image\/(jpeg|png|webp)$/.test(mime)) throw new Error('Yalnızca JPG, PNG veya WEBP fotoğraf.');
+  if (b64.length > 7_000_000) throw new Error('Fotoğraf çok büyük.');
+  if (aiProvider() === 'mock') return { name: 'Benzinli tırpan (test modu)', brand: '', model: '', specs: '52 cc benzinli motor', notes: '' };
+  const r = await callClaude([{ type: 'image', source: { type: 'base64', media_type: mime, data: b64 } }, { type: 'text', text: 'Bu fotoğraftaki ürünü gümrük sınıflandırması için tanımla. Etikette yazanları oku (marka, model, güç, voltaj, motor hacmi vb.). Yalnızca JSON: {"name":"Türkçe ürün adı","brand":string,"model":string,"specs":"Türkçe teknik özellikler (güç kaynağı, motor, kullanım amacı, malzeme)","notes":"emin olmadığın noktalar"}' }],
+    'Ürün fotoğraflarını gümrük sınıflandırması için tanımlayan asistansın. Görmediğini uydurma. Yalnızca JSON cevap ver.', 800);
+  const t = r.text.replace(/```(?:json)?/gi, ''); const a = t.indexOf('{'), b = t.lastIndexOf('}');
+  try { const j = JSON.parse(t.slice(a, b + 1)); return { name: String(j.name ?? ''), brand: String(j.brand ?? ''), model: String(j.model ?? ''), specs: String(j.specs ?? ''), notes: String(j.notes ?? '') }; }
+  catch { throw new Error('Fotoğraf tanınamadı. Daha net bir fotoğraf deneyin.'); }
+}
