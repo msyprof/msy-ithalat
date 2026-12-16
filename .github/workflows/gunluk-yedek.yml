@@ -1,5 +1,6 @@
 # Her gece veritabanının şifreli yedeğini alır; Supabase'ten ayrı olarak GitHub'da 90 gün saklar (isteğe bağlı: Cloudflare R2).
-# Gerekli GitHub "Secrets": DATABASE_URL, DB_PASSWORD, BACKUP_KEY
+# Belge dosyaları da (zaten şifreli hâlleriyle) yedeklenir: her gece yalnızca yeni eklenenler, haftada bir tamamı.
+# Gerekli GitHub "Secrets": DATABASE_URL, DB_PASSWORD, BACKUP_KEY; belge yedeği için ayrıca SUPABASE_URL, SUPABASE_SECRET_KEY
 # Secrets girilmeden bu iş kendini atlar.
 name: Günlük şifreli yedek
 on:
@@ -16,6 +17,8 @@ jobs:
       DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
       BACKUP_KEY: ${{ secrets.BACKUP_KEY }}
       R2_BUCKET: ${{ secrets.R2_BUCKET }}
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
     steps:
       - name: Ayarlar var mı?
         id: chk
@@ -26,6 +29,9 @@ jobs:
       - uses: actions/setup-node@v4
         if: steps.chk.outputs.skip != '1'
         with: { node-version: 22 }
+      - name: Gerekli paketler
+        if: steps.chk.outputs.skip != '1'
+        run: npm ci --omit=dev --ignore-scripts
       - name: PostgreSQL 17 istemcisi
         if: steps.chk.outputs.skip != '1'
         run: |
@@ -40,6 +46,25 @@ jobs:
       - name: Yedeği doğrula (şifre çözme + içerik okuma)
         if: steps.chk.outputs.skip != '1'
         run: node scripts/restore.mjs "$(ls yedek/*.enc | head -1)" --dogrula
+      - name: Belge dosyalarını yedekle (şifreli hâlleriyle)
+        id: belge
+        if: steps.chk.outputs.skip != '1' && env.SUPABASE_SECRET_KEY != ''
+        run: |
+          # Haftada bir (pazartesi 02:17) ve elle çalıştırıldığında tam yedek; diğer geceler son 8 günün belgeleri.
+          if [ "$(TZ=Europe/Istanbul date +%u)" = "7" ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            node scripts/backup-files.mjs belge-yedegi
+            echo "tur=tam" >> "$GITHUB_OUTPUT"
+          else
+            node scripts/backup-files.mjs belge-yedegi --son-gun 8
+            echo "tur=yeni" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Belge yedeğini GitHub'da sakla (90 gün)
+        if: steps.belge.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: belge-yedegi-${{ steps.belge.outputs.tur }}
+          path: belge-yedegi/
+          retention-days: 90
       - name: Yedeği GitHub'da sakla (şifreli, 90 gün)
         if: steps.chk.outputs.skip != '1'
         uses: actions/upload-artifact@v4

@@ -13,6 +13,13 @@ export default async function Page() {
   const sessions = await sql`select id, created_at, last_seen_at, ip, user_agent from sessions where user_id = ${me.id} and revoked_at is null and expires_at > now() and last_seen_at > now() - make_interval(mins => ${POLICY.idleMin}) order by last_seen_at desc`;
   const logs = await sql`select at, action, ip, user_agent, user_email from audit_log where user_id = ${me.id} or (user_id is null and lower(user_email) = ${me.email.toLowerCase()}) order by at desc limit 100`;
   const [pw] = await sql`select password_changed_at from users where id = ${me.id}`;
+  // Ücretsiz Supabase planı sınırları: veritabanı 500 MB, belge deposu 1 GB.
+  const [use] = await sql`select pg_database_size(current_database())::bigint as db, coalesce(sum(size_bytes + 33), 0)::bigint as files, count(*)::int as n from documents`;
+  const gauges = [
+    { name: 'Belge deposu', used: Number(use.files), limit: 1024 ** 3, note: `${use.n} belge` },
+    { name: 'Veritabanı', used: Number(use.db), limit: 500 * 1024 ** 2, note: 'kayıtlar, işlem geçmişi' },
+  ];
+  const mb = (b: number) => b < 1024 ** 3 ? `${(b / 1024 ** 2).toFixed(b < 10 * 1024 ** 2 ? 1 : 0)} MB` : `${(b / 1024 ** 3).toFixed(2)} GB`;
   return (<>
     <div className="ph"><div><h1>Güvenlik ve yedek</h1><p>Hesabınız, açık oturumlarınız ve işlem geçmişi.</p></div></div>
     <div className="g2" style={{ marginBottom: 16 }}>
@@ -21,8 +28,15 @@ export default async function Page() {
         {sessions.map(s => <tr key={s.id}><td>{device(s.user_agent)}{s.id === me.sessionId && <> <span className="pill ok">Bu cihaz</span></>}</td><td className="sml">{s.ip}</td><td className="sml">{fmt(s.last_seen_at)}</td>
           <td>{s.id !== me.sessionId && <form action={revokeSessionAction}><input type="hidden" name="id" value={s.id} /><button className="btn sm">Kapat</button></form>}</td></tr>)}
       </tbody></table></div>
+      <h2 style={{ marginTop: 22 }}>Kullanılan alan</h2>
+      {gauges.map(g => { const pct = Math.min(100, g.used / g.limit * 100); const tone = pct >= 80 ? 'var(--red, #c8102e)' : pct >= 60 ? '#d08a00' : '#2e7d32'; return (
+        <div key={g.name} style={{ marginBottom: 12 }}>
+          <div className="sml" style={{ display: 'flex', justifyContent: 'space-between' }}><b>{g.name}</b><span>{mb(g.used)} / {mb(g.limit)} · %{pct < 1 ? pct.toFixed(1) : pct.toFixed(0)}</span></div>
+          <div role="meter" aria-label={g.name} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)} style={{ height: 8, background: '#e6e6e6', borderRadius: 4, overflow: 'hidden', marginTop: 4 }}><div style={{ width: `${Math.max(pct, 0.5)}%`, height: '100%', background: tone }} /></div>
+          <div className="sml muted">{g.note}{pct >= 80 && ' — sınıra yaklaşıldı: Supabase Pro planına geçmenin zamanı.'}</div>
+        </div>); })}
       <h2 style={{ marginTop: 22 }}>Yedekleme</h2>
-      <p className="sml muted" style={{ margin: 0 }}>Geliştirme döneminde örnek veriler şifreli yedek betiğiyle yedekleniyor ve geri yükleme test ediliyor. Gerçek veriye geçmeden önce Supabase Pro’nun günlük yedekleri ve farklı bir firmadaki ek yedek açılacak; durumları burada görünecek.</p></div>
+      <p className="sml muted" style={{ margin: 0 }}>Her gece 02:17’de veritabanı ve belge dosyaları şifreli olarak Supabase dışına yedeklenir ve yedeğin açılabildiği otomatik denetlenir. Belgeler haftada bir tümüyle, diğer geceler yalnızca yeni eklenenler yedeklenir. Yedekler 90 gün saklanır.</p></div>
     </div>
     <div className="card"><h2>İşlem geçmişi (son 100)</h2><p className="sml muted" style={{ marginTop: -6 }}>Bu kayıtlar değiştirilemez ve silinemez.</p><div className="scroll"><table className="t"><thead><tr><th>Zaman</th><th>İşlem</th><th>IP</th><th>Cihaz</th></tr></thead><tbody>
       {logs.map((l, i) => <tr key={i}><td className="sml" style={{ whiteSpace: 'nowrap' }}>{fmt(l.at)}</td><td>{bad.has(l.action) ? <span className="pill r">{ACTION_LABELS[l.action] ?? l.action}</span> : ACTION_LABELS[l.action] ?? l.action}</td><td className="sml">{l.ip ?? '—'}</td><td className="sml">{device(l.user_agent)}</td></tr>)}

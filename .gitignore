@@ -8,3 +8,4 @@ backups
 *.enc
 *.log
 tsconfig.tsbuildinfo
+.storage/
