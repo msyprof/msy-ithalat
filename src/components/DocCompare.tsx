@@ -8,8 +8,8 @@ const dt = (d: string) => new Intl.DateTimeFormat('tr-TR', { dateStyle: 'short',
 export default function DocCompareView({ c, showDoc = true }: { c: DocCompare | null; showDoc?: boolean }) {
   if (!c) return <p className="sml muted">CE Uygunluk Beyanı yüklenip okunduğunda, tedarikçinin önceki onaylı beyanıyla burada karşılaştırılır.</p>;
   if (!c.ref) return <p className="sml" style={{ margin: 0 }}>{c.approved
-    ? <>Bu beyan <b>onaylı referans</b>. Bu tedarikçiden gelecek yeni CE beyanları bununla karşılaştırılacak.</>
-    : <>Bu tedarikçi için henüz onaylı bir CE beyanı yok. Beyanı inceledikten sonra {showDoc ? <Link href={`/belgeler/${c.docId}`}>belgenin sayfasından</Link> : 'aşağıdan'} <b>“Onaylı referans olarak işaretle”</b> deyin; sonraki beyanlar bununla karşılaştırılır.</>}</p>;
+    ? <>Bu beyan <b>onaylı referans</b>. Aynı model(ler) için gelecek yeni CE beyanları bununla karşılaştırılacak.</>
+    : <>Bu beyandaki model(ler) için henüz onaylı bir CE beyanı yok. Beyanı inceledikten sonra {showDoc ? <Link href={`/belgeler/${c.docId}`}>belgenin sayfasından</Link> : 'aşağıdan'} <b>“Onaylı referans olarak işaretle”</b> deyin; sonraki beyanlar bununla karşılaştırılır.</>}</p>;
   const bad = c.rows.filter(r => r.status === 'bad').length, warn = c.rows.filter(r => r.status === 'warn').length;
   return (<>
     <p className="sml" style={{ marginTop: 0 }}>

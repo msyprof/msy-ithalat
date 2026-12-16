@@ -1,6 +1,7 @@
 import 'server-only';
 import { sql } from './db';
 import { itemsTotal, num, paymentPlan, missingFor } from './domain';
+import { ceComplete } from './doccompare';
 import { analyze } from './analysis';
 
 export type FileRow = Record<string, any>;
@@ -28,6 +29,7 @@ export async function loadFile(no: string) {
   const items = r.items as FileRow[], docs = r.docs as FileRow[], payments = r.payments as FileRow[], decisions = r.decisions as FileRow[], approvedCe = r.approved_ce as FileRow[];
   const live = docs.filter(d => !d.deleted_at);
   const have = new Set(live.map(d => d.doc_type as string));
+  if (have.has('CE') && !ceComplete(items, live)) have.delete('CE');   // CE ürün bazında: her sertifikalı model kapsanmalı
   return { f, items, docs: live, trash: docs.filter(d => d.deleted_at), payments, cost: (r.cost as FileRow | null) ?? null, decisions, approvedCe, have, total: itemsTotal(items as never), missing: missingFor(f.status, have) };
 }
 
@@ -61,6 +63,7 @@ export async function loadAll() {
   return files.map(f => {
     const it = items.filter(i => i.file_id === f.id), dc = docs.filter(d => d.file_id === f.id), py = pays.filter(p => p.file_id === f.id);
     const have = new Set(dc.map(d => d.doc_type as string));
+    if (have.has('CE') && !ceComplete(it, dc)) have.delete('CE');
     return { f, items: it, docs: dc, payments: py, total: itemsTotal(it as never), missing: missingFor(f.status, have), A: analyze(f, it, dc, py, decs.filter(d => d.file_id === f.id)) };
   });
 }

@@ -22,6 +22,7 @@ export function compareDoC(ref: AnyRec, cur: AnyRec, fileModels: string[]): DRow
   field('Üretici', 'manufacturer', 'bad');
   field('Üretici adresi', 'manufacturer_address', 'warn');
   field('Ürün adı', 'product_name', 'warn');
+  field('Marka', 'brand', 'warn');
 
   // Modeller
   const rm = new Map(list(ref.models_covered).map(m => [model(m), m])), cm = new Map(list(cur.models_covered).map(m => [model(m), m]));
@@ -68,12 +69,50 @@ export function compareDoC(ref: AnyRec, cur: AnyRec, fileModels: string[]): DRow
 
 export type DocCompare = { docId: string; name: string; approved: boolean; ref: { id: string; name: string; file_no: string; approved_at: string } | null; rows: DRow[] };
 
-/** Dosyadaki en son okunan CE beyanını, tedarikçinin (kendisi dışındaki) en son onaylı beyanıyla karşılaştırır. */
-export function ceAgainstApproved(docs: AnyRec[], approved: AnyRec[], fileModels: string[]): DocCompare | null {
-  const ce = docs.filter(d => d.doc_type === 'CE' && d.ai_status === 'okundu' && d.ai_data && !d.deleted_at).sort((a, b) => String(b.uploaded_at).localeCompare(String(a.uploaded_at)))[0];
-  if (!ce) return null;
-  const ref = approved.find(a => a.id !== ce.id) ?? null;
-  return { docId: ce.id, name: ce.original_name, approved: !!ce.approved_at || approved.some(a => a.id === ce.id),
-    ref: ref ? { id: ref.id, name: ref.original_name, file_no: ref.file_no, approved_at: ref.approved_at } : null,
-    rows: ref ? compareDoC(ref.ai_data ?? {}, ce.ai_data, fileModels) : [] };
+const modelsOf = (d: AnyRec) => list(d?.models_covered).map(model);
+const covers = (covered: string[], m: string) => covered.some(c => c === m || (c.endsWith('*') && m.startsWith(c.slice(0, -1))));
+
+/** Bir CE beyanı için en uygun onaylı referans: kendisi dışında, en çok ortak modeli olan (eşitlikte en yeni) onaylı beyan. */
+function refFor(ce: AnyRec, approved: AnyRec[]) {
+  const mine = new Set(modelsOf(ce.ai_data));
+  // Yalnızca ortak modeli olan onaylı beyanlarla karşılaştırılır (farklı ürünün beyanıyla karşılaştırmak yanıltır).
+  let best: AnyRec | null = null, score = 0;
+  for (const a of approved) {
+    if (a.id === ce.id) continue;
+    const sc = modelsOf(a.ai_data).filter(m => mine.has(m)).length;
+    if (sc > score) { best = a; score = sc; }
+  }
+  return best;
 }
+
+/** Dosyadaki her okunmuş CE beyanını, tedarikçinin onaylı beyanlarından en uygun olanıyla karşılaştırır. */
+export function ceCompareAll(docs: AnyRec[], approved: AnyRec[], fileModels: string[]): DocCompare[] {
+  return docs.filter(d => d.doc_type === 'CE' && d.ai_status === 'okundu' && d.ai_data && !d.deleted_at)
+    .sort((a, b) => String(b.uploaded_at).localeCompare(String(a.uploaded_at)))
+    .map(ce => {
+      const ref = refFor(ce, approved);
+      return { docId: ce.id, name: ce.original_name, approved: !!ce.approved_at || approved.some(a => a.id === ce.id),
+        ref: ref ? { id: ref.id, name: ref.original_name, file_no: ref.file_no, approved_at: ref.approved_at } : null,
+        rows: ref ? compareDoC(ref.ai_data ?? {}, ce.ai_data, fileModels) : [] };
+    });
+}
+/** Tek belge sayfası için (geriye dönük ad). */
+export const ceAgainstApproved = (docs: AnyRec[], approved: AnyRec[], fileModels: string[]): DocCompare | null => ceCompareAll(docs, approved, fileModels)[0] ?? null;
+
+export type CeCoverage = { model: string; doc: { id: string; name: string } | null; pending: boolean };
+/** Sertifika gerektiren her model için: bu dosyada o modeli kapsayan bir CE beyanı var mı? */
+export function ceCoverage(items: AnyRec[], docs: AnyRec[]): CeCoverage[] {
+  const ce = docs.filter(d => d.doc_type === 'CE' && !d.deleted_at);
+  const read = ce.filter(d => d.ai_status === 'okundu' && d.ai_data);
+  const pending = ce.some(d => d.ai_status === 'bekliyor' || d.ai_status === 'okunuyor');
+  const seen = new Set<string>(); const out: CeCoverage[] = [];
+  for (const i of items) {
+    if (i.needs_cert === false) continue;
+    const m = model(i.model); if (!m || seen.has(m)) continue; seen.add(m);
+    const d = read.find(x => covers(modelsOf(x.ai_data), m));
+    out.push({ model: String(i.model), doc: d ? { id: d.id, name: d.original_name } : null, pending: !d && pending });
+  }
+  return out;
+}
+/** CE "yüklendi" sayılması için: kalemler girilmişse her sertifikalı model bir beyanla kapsanmalı (okunması süren beyan varken eksik sayılmaz). */
+export const ceComplete = (items: AnyRec[], docs: AnyRec[]) => { const c = ceCoverage(items, docs); return c.every(x => x.doc || x.pending); };

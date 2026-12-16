@@ -104,7 +104,7 @@ export async function approveDoc(_: AState, fd: FormData): Promise<AState> {
   if (!r.length) return { error: 'Yalnızca okunmuş CE Uygunluk Beyanı onaylanabilir.' };
   await c.log('belge_onaylandi', { belge: id, ad: r[0].original_name });
   revalidatePath(`/belgeler/${id}`);
-  return { ok: 'Onaylı referans olarak işaretlendi. Bu tedarikçiden gelecek yeni CE beyanları bununla karşılaştırılacak.' };
+  return { ok: 'Onaylı referans olarak işaretlendi. Aynı model(ler) için gelecek yeni CE beyanları bununla karşılaştırılacak.' };
 }
 export async function unapproveDoc(_: AState, fd: FormData): Promise<AState> {
   const c = await ctx('belge');

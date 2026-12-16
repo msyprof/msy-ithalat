@@ -31,6 +31,12 @@ export default async function Page({ params, searchParams }: { params: Promise<{
   const { f, items, docs, trash, payments, cost, decisions, approvedCe, have, total, missing } = d;
   const tab = TABS.some(t => t[0] === sp.sekme) ? sp.sekme! : 'ozet';
   const A = analyze(f, items, docs, payments, decisions, approvedCe);
+  // Belgeler sekmesinde her CE beyanının onaylı referansa göre durumu
+  const cePill = (id: string) => { const c = A.docc.find(x => x.docId === id); if (!c) return null;
+    if (c.approved) return <span className="pill ok">Onaylı referans</span>;
+    if (!c.ref) return <span className="pill n">Onaylı referans yok</span>;
+    const b = c.rows.filter(r => r.status === 'bad').length, w = c.rows.filter(r => r.status === 'warn').length;
+    return b ? <span className="pill r">Onaylıya göre {b} sorun</span> : w ? <span className="pill w">Onaylıya göre {w} değişiklik</span> : <span className="pill ok">Onaylıyla aynı</span>; };
   const nextMissing = f.status < 6 ? missingFor(f.status + 1, have).filter(x => !missing.includes(x)) : [];
   const paid = payments.filter(p => p.paid_at).reduce((s, p) => s + num(p.amount), 0);
   const href = (t: string) => `/dosyalar/${no}?sekme=${t}`;
@@ -66,16 +72,25 @@ export default async function Page({ params, searchParams }: { params: Promise<{
   if (tab === 'belgeler') {
     const done = DOC_TYPES.filter(t => t.required && have.has(t.code)).length, req = DOC_TYPES.filter(t => t.required).length;
     const row = (t: typeof DOC_TYPES[number]) => {
-      const list = docs.filter(x => x.doc_type === t.code), k = list.length ? 'y' : t.stage <= f.status ? 'x' : t.stage === f.status + 1 ? 's' : 'l';
-      return (<div key={t.code} className={`rq ${k}`}><em>{list.length ? '✓' : k === 'x' ? '!' : ''}</em>
-        <div className="rn"><b>{t.label}</b><span>{t.why}</span>
+      const list = docs.filter(x => x.doc_type === t.code);
+      const ok = t.code === 'CE' ? have.has('CE') : list.length > 0;   // CE: her sertifikalı model kapsanmalı
+      const k = ok ? 'y' : t.stage <= f.status ? 'x' : t.stage === f.status + 1 ? 's' : 'l';
+      const partial = !ok && list.length > 0;
+      return (<div key={t.code} className={`rq ${k}`}><em>{ok ? '✓' : k === 'x' ? '!' : ''}</em>
+        <div className="rn"><b>{t.label}{t.code === 'CE' && ' · ürün bazında'}</b><span>{t.why}</span>
+          {t.code === 'CE' && (A.cov.length ? <div style={{ marginTop: 8 }}>{A.cov.map(c => <div key={c.model} className="sml" style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', padding: '3px 0' }}>
+              <span className={'pill ' + (c.doc ? 'ok' : c.pending ? 'w' : 'r')} style={{ minWidth: 22, textAlign: 'center' }}>{c.doc ? '✓' : c.pending ? '…' : '!'}</span><b>{c.model}</b>
+              {c.doc ? <>· <Link href={`/belgeler/${c.doc.id}`}>{c.doc.name}</Link> {cePill(c.doc.id)}</> : c.pending ? <span className="muted">beyan okunuyor…</span> : <span style={{ color: 'var(--rk)' }}>bu model için CE beyanı yüklenmedi</span>}
+            </div>)}</div>
+            : <span className="sml muted" style={{ display: 'block', marginTop: 6 }}>Ürün kalemlerini girdiğinizde sistem sertifika gereken her model için CE beyanı isteyecek.</span>)}
           {list.map(x => <div key={x.id} className="sml" style={{ marginTop: 6, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
             <a href={`/belge/${x.id}`} target="_blank" rel="noopener">{x.original_name}</a><span className="muted">{size(Number(x.size_bytes))}</span>
             <span className={`pill ${AI_PILL[x.ai_status][0]}`}>{AI_PILL[x.ai_status][1]}</span>
             {x.ai_status !== 'desteklenmiyor' ? <Link href={`/belgeler/${x.id}`}>Okunan bilgiler</Link> : x.mime === 'application/vnd.ms-excel' ? <Link href={`/belgeler/${x.id}`}>Eski Excel biçimi — okunamadı</Link> : null}
             <ActionForm action={trashDoc} confirm="Belge çöp kutusuna taşınsın mı? (Geri alınabilir)"><input type="hidden" name="id" value={x.id} /><input type="hidden" name="back" value={`/dosyalar/${no}`} /><button className="btn sm">Sil</button></ActionForm>
           </div>)}</div>
-        <div>{list.length ? <UploadButton no={no} type={t.code} label="+ Ek sürüm" /> : k === 'x' ? <UploadButton no={no} type={t.code} primary /> : <UploadButton no={no} type={t.code} />}
+        <div>{partial ? <UploadButton no={no} type={t.code} label="+ Beyan ekle" primary={k === 'x'} /> : list.length ? <UploadButton no={no} type={t.code} label="+ Ek sürüm" /> : k === 'x' ? <UploadButton no={no} type={t.code} primary /> : <UploadButton no={no} type={t.code} />}
+          {partial && <div className="sml" style={{ textAlign: 'right', marginTop: 4 }}><span className="pill r">Eksik model var</span></div>}
           {!list.length && <div className="sml" style={{ textAlign: 'right', marginTop: 4 }}><span className={'pill ' + (k === 'x' ? 'r' : k === 's' ? 'w' : 'n')}>{k === 'x' ? 'Eksik' : k === 's' ? 'Sıradaki aşamada gerekli' : 'İleride'}</span></div>}</div>
       </div>);
     };
@@ -113,7 +128,8 @@ export default async function Page({ params, searchParams }: { params: Promise<{
                   <ActionForm action={decide}><input type="hidden" name="no" value={no} /><input type="hidden" name="key" value={c.key} /><input type="hidden" name="decision" value="sor" /><button className="btn sm p">Tedarikçiye sor</button></ActionForm></div>}</td></tr>); })}
         </tbody></table></div></div>); })}
       <div className="g2">
-        <div className="card"><h2>CE beyanı · önceki onaylı beyanla karşılaştırma</h2><DocCompareView c={A.docc} /></div>
+        <div className="card"><h2>CE beyanı · önceki onaylı beyanla karşılaştırma</h2>{A.docc.length ? A.docc.map((c, i) => <div key={c.docId} style={i ? { marginTop: 18, paddingTop: 14, borderTop: '1px solid var(--ln)' } : undefined}><DocCompareView c={c} /></div>) : <DocCompareView c={null} />}
+          {A.cov.some(c => !c.doc && !c.pending) && <div className="msg w" style={{ marginTop: 12 }}>CE beyanı olmayan model(ler): <b>{A.cov.filter(c => !c.doc && !c.pending).map(c => c.model).join(', ')}</b>. <Link href={href('belgeler')}>Belgeler sekmesinden yükleyin.</Link></div>}</div>
         <div className="card"><h2>Sertifika ve test raporları</h2>{!A.cert.length ? <p className="sml muted">CE beyanı veya test raporu yüklenip okunduğunda burada kontrol edilir.</p> :
           <table className="t"><tbody>{A.cert.map((c, i) => <tr key={i}><td className="sml">{c.doc}<div className="muted">{c.name}</div></td><td><b>{c.label}</b><div className="sml">{c.note}</div></td><td><span className={'pill ' + (c.status === 'ok' ? 'ok' : c.status === 'bad' ? 'r' : 'w')}>{c.status === 'ok' ? 'Uygun' : c.status === 'bad' ? 'Sorunlu' : 'Kontrol et'}</span></td></tr>)}</tbody></table>}</div>
         <div className="card"><h2>Etiket kontrolü</h2>{!A.label.length ? <p className="sml muted">Ürün veya koli etiketi fotoğrafı yüklenip okunduğunda burada kontrol edilir.</p> :

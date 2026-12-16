@@ -1,5 +1,5 @@
 import 'server-only';
-import { ceAgainstApproved } from './doccompare';
+import { ceCompareAll, ceCoverage } from './doccompare';
 // Bir dosyanın tüm kontrollerini (belge karşılaştırma, ödeme, sertifika, etiket) tek yerde hesaplar.
 import { compareFile, comparePayments, type Check } from './compare';
 import { checkCertificate, checkLabel, type CItem } from './compliance';
@@ -21,12 +21,13 @@ export function analyze(f: AnyRec, items: AnyRec[], docs: AnyRec[], payments: An
   const cert: (CItem & { docId: string; name: string })[] = [];
   for (const d of docs) if ((d.doc_type === 'CE' || d.doc_type === 'TR') && d.ai_status === 'okundu' && d.ai_data)
     for (const c of checkCertificate(d.ai_data, models, f.supplier_name ?? '', todayIst())) cert.push({ ...c, docId: d.id, name: d.original_name });
-  const docc = ceAgainstApproved(docs, approvedCe, models);
+  const docc = ceCompareAll(docs, approvedCe, models);
+  const cov = ceCoverage(items, docs);
   const label: (CItem & { docId: string; name: string })[] = [];
   for (const d of docs) if (d.doc_type === 'ET' && d.ai_status === 'okundu' && d.ai_data)
     for (const c of checkLabel(d.ai_data, models)) label.push({ ...c, docId: d.id, name: d.original_name });
   const bad = checks.filter(c => c.status === 'bad');
   const open = bad.filter(c => !dec.has(c.key));
   const pendingAi = docs.filter(d => d.ai_status === 'bekliyor' || d.ai_status === 'okunuyor').length;
-  return { checks, dec, bad, open, cert, label, certBad: cert.filter(c => c.status === 'bad'), labelBad: label.filter(c => c.status === 'bad'), pendingAi, latest, docc };
+  return { checks, dec, bad, open, cert, label, certBad: cert.filter(c => c.status === 'bad'), labelBad: label.filter(c => c.status === 'bad'), pendingAi, latest, docc, cov };
 }

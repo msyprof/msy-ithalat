@@ -42,7 +42,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
         <DocCompareView c={cmp} showDoc={false} />
         <div style={{ marginTop: 12 }}>{d.approved_at
           ? <ActionForm action={unapproveDoc}><input type="hidden" name="id" value={d.id} /><button className="btn">Onaylı referans işaretini kaldır</button></ActionForm>
-          : <ActionForm action={approveDoc} confirm="Bu beyanı inceledim ve doğru. Bu tedarikçiden gelecek yeni CE beyanları bununla karşılaştırılsın mı?"><input type="hidden" name="id" value={d.id} /><button className="btn p">Onaylı referans olarak işaretle</button></ActionForm>}</div>
+          : <ActionForm action={approveDoc} confirm="Bu beyanı inceledim ve doğru. Aynı model(ler) için gelecek yeni CE beyanları bununla karşılaştırılsın mı?"><input type="hidden" name="id" value={d.id} /><button className="btn p">Onaylı referans olarak işaretle</button></ActionForm>}</div>
       </div>}
       <div className="card"><h2>Belge bilgileri</h2><dl className="kv">
         <dt>Dosya adı</dt><dd style={{ overflowWrap: 'anywhere' }}>{d.original_name}</dd><dt>Tür</dt><dd>{d.mime}</dd><dt>Boyut</dt><dd>{fmtNum(Number(d.size_bytes) / 1024)} KB</dd>
