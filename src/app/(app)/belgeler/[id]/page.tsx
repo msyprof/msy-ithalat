@@ -22,7 +22,9 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
       <div className="card"><h2>Yapay zekânın okuduğu bilgiler {d.ai_data?._duzeltildi && <span className="pill w">Elle düzeltildi</span>}</h2>
         {d.ai_status === 'okundu' && d.ai_data ? <><p className="sml muted" style={{ marginTop: -6 }}>Yanlış okunan bir değer varsa düzeltip kaydedin; karşılaştırmalar düzeltilmiş değerle yapılır ve düzeltme işlem kaydına yazılır.</p><ExtractEditor id={d.id} data={d.ai_data} /></>
           : d.ai_status === 'hata' ? <div className="amsg e">Okunamadı: {d.ai_error}</div>
-          : d.ai_status === 'desteklenmiyor' ? <p className="muted">Bu belge türü yalnızca arşivlenir.</p> : <p className="muted">Okuma bekleniyor.</p>}
+          : d.ai_status === 'desteklenmiyor' ? (d.mime === 'application/vnd.ms-excel' || d.mime === 'application/msword'
+            ? <p className="msg w" style={{ margin: 0 }}>Bu dosya eski Office biçiminde ({d.mime === 'application/msword' ? '.doc' : '.xls'}); yapay zekâ bu biçimi okuyamıyor. Dosyayı Excel/Word’de açıp <b>Farklı Kaydet → {d.mime === 'application/msword' ? 'PDF' : 'Excel Çalışma Kitabı (.xlsx)'}</b> ile kaydedin ve yeniden yükleyin.</p>
+            : <p className="muted">Bu belge türü yalnızca arşivlenir.</p>) : <p className="muted">Okuma bekleniyor.</p>}
         {(d.ai_status === 'hata' || d.ai_status === 'okundu' || d.ai_status === 'bekliyor') && <div style={{ marginTop: 14 }}><ActionForm action={rereadDoc} confirm={d.ai_status === 'okundu' ? 'Yeniden okunursa elle yapılan düzeltmeler silinir. Devam edilsin mi?' : undefined}><input type="hidden" name="id" value={d.id} /><button className="btn">Yeniden oku</button></ActionForm></div>}
       </div>
       <div className="card"><h2>Belge bilgileri</h2><dl className="kv">

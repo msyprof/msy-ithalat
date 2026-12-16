@@ -71,7 +71,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
           {list.map(x => <div key={x.id} className="sml" style={{ marginTop: 6, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
             <a href={`/belge/${x.id}`} target="_blank" rel="noopener">{x.original_name}</a><span className="muted">{size(Number(x.size_bytes))}</span>
             <span className={`pill ${AI_PILL[x.ai_status][0]}`}>{AI_PILL[x.ai_status][1]}</span>
-            {x.ai_status !== 'desteklenmiyor' && <Link href={`/belgeler/${x.id}`}>Okunan bilgiler</Link>}
+            {x.ai_status !== 'desteklenmiyor' ? <Link href={`/belgeler/${x.id}`}>Okunan bilgiler</Link> : x.mime === 'application/vnd.ms-excel' ? <Link href={`/belgeler/${x.id}`}>Eski Excel biçimi — okunamadı</Link> : null}
             <ActionForm action={trashDoc} confirm="Belge çöp kutusuna taşınsın mı? (Geri alınabilir)"><input type="hidden" name="id" value={x.id} /><input type="hidden" name="back" value={`/dosyalar/${no}`} /><button className="btn sm">Sil</button></ActionForm>
           </div>)}</div>
         <div>{list.length ? <UploadButton no={no} type={t.code} label="+ Ek sürüm" /> : k === 'x' ? <UploadButton no={no} type={t.code} primary /> : <UploadButton no={no} type={t.code} />}
