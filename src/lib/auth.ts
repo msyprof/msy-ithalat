@@ -1,5 +1,6 @@
 import 'server-only';
 import { cookies } from 'next/headers';
+import { cache } from 'react';
 import { redirect } from 'next/navigation';
 import { randomUUID } from 'node:crypto';
 import bcrypt from 'bcryptjs';
@@ -33,7 +34,8 @@ type UserRow = { id: string; email: string; full_name: string; password_hash: st
 
 /* ---------------- Oturum ---------------- */
 
-export async function getSession(): Promise<{ user: SessionUser | null; expired: boolean }> {
+// Aynı sayfa isteğinde oturum yalnızca bir kez sorgulanır (düzen + sayfa ortak kullanır).
+export const getSession = cache(async function getSession(): Promise<{ user: SessionUser | null; expired: boolean }> {
   const jar = await cookies();
   const t = jar.get(name(SESSION))?.value;
   if (!t) return { user: null, expired: false };
@@ -51,7 +53,7 @@ export async function getSession(): Promise<{ user: SessionUser | null; expired:
   }
   if (now - new Date(r.last_seen_at).getTime() > 60_000) await sql`update sessions set last_seen_at = now() where id = ${r.sid}`;
   return { user: { id: r.id, email: r.email, fullName: r.full_name, role: r.role, sessionId: r.sid }, expired: false };
-}
+});
 
 export async function requireUser(perm?: Perm): Promise<SessionUser> {
   const { user, expired } = await getSession();

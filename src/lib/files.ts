@@ -12,17 +12,21 @@ export async function nextFileNo(year = new Date().getFullYear()) {
 
 export async function loadFile(no: string) {
   if (!/^IMP-\d{4}-\d{3,}$/.test(no)) return null;
-  const [f] = await sql`select f.*, s.short_name, s.name as supplier_name from import_files f join suppliers s on s.id = f.supplier_id where f.file_no = ${no}`;
+  // Tek veritabanı gidiş-dönüşü: sunucu ile veritabanı farklı bölgelerdeyken hız için önemli.
+  const [r] = await sql`
+    with f as (select f.*, s.short_name, s.name as supplier_name from import_files f join suppliers s on s.id = f.supplier_id where f.file_no = ${no})
+    select (select row_to_json(f) from f) as f,
+      (select coalesce(json_agg(i order by i.sort, i.model), '[]') from import_items i where i.file_id = (select id from f)) as items,
+      (select coalesce(json_agg(d order by d.uploaded_at), '[]') from (select id, doc_type, original_name, mime, size_bytes, sha256, uploaded_at, ai_status, ai_data, ai_confidence, ai_error, source, deleted_at from documents where file_id = (select id from f)) d) as docs,
+      (select coalesce(json_agg(p order by case p.kind when 'kapora' then 0 when 'bakiye' then 1 else 2 end, p.due_date nulls last), '[]') from payments p where p.file_id = (select id from f)) as payments,
+      (select row_to_json(c) from import_costs c where c.file_id = (select id from f)) as cost,
+      (select coalesce(json_agg(c), '[]') from check_decisions c where c.file_id = (select id from f)) as decisions`;
+  const f = r?.f as FileRow | null;
   if (!f) return null;
-  // Sorgular sırayla çalışır: sunucusuz ortamda tek bağlantı yeterli ve daha güvenilir.
-  const items = await sql`select * from import_items where file_id = ${f.id} order by sort, model`;
-  const docs = await sql`select id, doc_type, original_name, mime, size_bytes, sha256, uploaded_at, ai_status, ai_data, ai_confidence, ai_error, source, deleted_at from documents where file_id = ${f.id} order by uploaded_at`;
-  const payments = await sql`select * from payments where file_id = ${f.id} order by case kind when 'kapora' then 0 when 'bakiye' then 1 else 2 end, due_date nulls last`;
-  const costRows = await sql`select * from import_costs where file_id = ${f.id}`;
-  const decisions = await sql`select * from check_decisions where file_id = ${f.id}`;
+  const items = r.items as FileRow[], docs = r.docs as FileRow[], payments = r.payments as FileRow[], decisions = r.decisions as FileRow[];
   const live = docs.filter(d => !d.deleted_at);
   const have = new Set(live.map(d => d.doc_type as string));
-  return { f, items, docs: live, trash: docs.filter(d => d.deleted_at), payments, cost: costRows[0] ?? null, decisions, have, total: itemsTotal(items as never), missing: missingFor(f.status, have) };
+  return { f, items, docs: live, trash: docs.filter(d => d.deleted_at), payments, cost: (r.cost as FileRow | null) ?? null, decisions, have, total: itemsTotal(items as never), missing: missingFor(f.status, have) };
 }
 
 /** Ödenmemiş kapora/bakiye tutarlarını ve vadelerini güncel toplam ve tarihlere göre yeniler. */
@@ -44,11 +48,14 @@ export async function syncPlan(fileId: string) {
 
 /** Tüm dosyaları kontrolleriyle birlikte yükler (panel, kontrol ve uygunluk ekranları için). Yılda ~10 dosya için yeterince hızlı. */
 export async function loadAll() {
-  const files = await sql`select f.*, s.short_name, s.name as supplier_name from import_files f join suppliers s on s.id = f.supplier_id order by f.file_no desc`;
-  const items = await sql`select * from import_items order by sort`;
-  const docs = await sql`select id, file_id, doc_type, original_name, uploaded_at, ai_status, ai_data, deleted_at from documents where deleted_at is null`;
-  const pays = await sql`select * from payments`;
-  const decs = await sql`select * from check_decisions`;
+  const [r] = await sql`
+    select
+      (select coalesce(json_agg(x order by x.file_no desc), '[]') from (select f.*, s.short_name, s.name as supplier_name from import_files f join suppliers s on s.id = f.supplier_id) x) as files,
+      (select coalesce(json_agg(i order by i.sort), '[]') from import_items i) as items,
+      (select coalesce(json_agg(d), '[]') from (select id, file_id, doc_type, original_name, uploaded_at, ai_status, ai_data, deleted_at from documents where deleted_at is null) d) as docs,
+      (select coalesce(json_agg(p), '[]') from payments p) as pays,
+      (select coalesce(json_agg(c), '[]') from check_decisions c) as decs`;
+  const files = r.files as FileRow[], items = r.items as FileRow[], docs = r.docs as FileRow[], pays = r.pays as FileRow[], decs = r.decs as FileRow[];
   return files.map(f => {
     const it = items.filter(i => i.file_id === f.id), dc = docs.filter(d => d.file_id === f.id), py = pays.filter(p => p.file_id === f.id);
     const have = new Set(dc.map(d => d.doc_type as string));
