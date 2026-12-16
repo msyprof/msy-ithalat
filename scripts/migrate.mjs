@@ -6,7 +6,13 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const url = process.env.DATABASE_URL;
+let url = process.env.DATABASE_URL;
+// Şifre ayrı verilirse (DB_PASSWORD) adrese güvenli biçimde yerleştirilir; özel karakterler sorun çıkarmaz.
+if (url && process.env.DB_PASSWORD) {
+  const u = new URL(url.replace('[YOUR-PASSWORD]', 'x'));
+  u.password = encodeURIComponent(process.env.DB_PASSWORD);
+  url = u.toString();
+}
 if (!url) { console.error('DATABASE_URL tanımlı değil.'); process.exit(1); }
 const local = /@(localhost|127\.0\.0\.1)|host=\/tmp/.test(url);
 const sql = postgres(url, { ssl: local ? false : 'require', max: 1, prepare: false, onnotice: () => {} });

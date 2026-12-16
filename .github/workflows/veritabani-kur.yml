@@ -1,5 +1,5 @@
 # Veritabanı yapısını (tablolar, yetkiler) Supabase'e kurar veya günceller. Elle başlatılır.
-# Gerekli GitHub "Secrets": DATABASE_URL (Supabase Session pooler adresi), APP_DB_PASSWORD
+# Gerekli GitHub "Secrets": DATABASE_URL (Supabase Session pooler adresi, şifresiz), DB_PASSWORD (veritabanı şifresi), APP_DB_PASSWORD
 name: Veritabanını kur / güncelle
 on:
   workflow_dispatch: {}
@@ -16,5 +16,6 @@ jobs:
       - name: Göçleri uygula
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
           APP_DB_PASSWORD: ${{ secrets.APP_DB_PASSWORD }}
         run: node scripts/migrate.mjs
