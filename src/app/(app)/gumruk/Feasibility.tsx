@@ -23,8 +23,8 @@ export default function Feasibility({ code, checkId, initial, model = '' }: { co
   // Girilen değerler sorgu kaydına otomatik kaydedilir (1,5 sn sonra)
   useEffect(() => { if (!checkId) return; const t = setTimeout(() => { saveFeas(checkId, { ...v, ct }).catch(() => null).then(() => setSaved(new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }))); }, 1500); return () => clearTimeout(t); }, [v, ct, checkId]);
   const [data, setData] = useState<Data | null>(null); const [loading, setLoading] = useState(false);
-  const [hints, setHints] = useState<string[]>([]);
-  useEffect(() => { let on = true; setLoading(true); feasibilityData(code, ct, model).catch(() => null).then(d => { if (!on) return; setLoading(false); if (!d) return; setData(d);
+  const [hints, setHints] = useState<string[]>([]); const [loadErr, setLoadErr] = useState('');
+  useEffect(() => { let on = true; setLoading(true); setLoadErr(''); feasibilityData(code, ct, model).catch(e => { console.error(e); return null; }).then(d => { if (!on) return; setLoading(false); if (!d) { setLoadErr('Kayıtlı bilgiler ve resmî oranlar getirilemedi. Sayfayı yenileyip tekrar deneyin; sorun sürerse bana bildirin.'); return; } setData(d);
     const num = (x: number | null | undefined, dec = 2) => x == null ? '' : x.toLocaleString('tr-TR', { maximumFractionDigits: dec });
     const p = d.product, h: string[] = [];
     if (p?.price != null) h.push(`Birim fiyat: ${p.model} için son ithalat (${p.priceFrom})`);
@@ -72,6 +72,7 @@ export default function Feasibility({ code, checkId, initial, model = '' }: { co
       {inp('gv', 'Gümrük vergisi (%)')}{inp('igv', 'İlave gümrük vergisi (%)')}
     </div>
     {loading && <p className="sml muted">Resmî oranlar ve kayıtlı bilgiler getiriliyor…</p>}
+    {loadErr && <div className="amsg e" role="alert">{loadErr}</div>}
     {hints.length > 0 && <ul className="sml muted" style={{ margin: '6px 0 0', paddingLeft: 18 }}>{hints.map(x => <li key={x}>Otomatik dolduruldu — {x}</li>)}</ul>}
     {checkId && saved && <p className="sml muted" style={{ margin: '4px 0 0' }}>Değerler bu sorgu kaydına kaydedildi ({saved}). Kayıtlardan açtığınızda aynen gelir.</p>}
     {data && !data.duty.gvSet && <div className="amsg e">Gümrük vergisi tablosu yüklenmedi. Bu sayfanın üstündeki “Vergi oranı tabloları” bölümünden yükleyin; o zamana kadar oranı elle yazabilirsiniz.</div>}
