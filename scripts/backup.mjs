@@ -6,7 +6,8 @@ import { createWriteStream, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { pipeline } from 'node:stream/promises';
 import { join } from 'node:path';
 
-const url = process.env.DATABASE_URL, keyB64 = process.env.BACKUP_KEY;
+let url = process.env.DATABASE_URL; const keyB64 = process.env.BACKUP_KEY;
+if (url && process.env.DB_PASSWORD) { const u = new URL(url.replace(/\[YOUR-[A-Z-]*PASSWORD\]/, 'x')); u.password = encodeURIComponent(process.env.DB_PASSWORD); url = u.toString(); }
 if (!url || !keyB64) { console.error('DATABASE_URL ve BACKUP_KEY gerekli.'); process.exit(1); }
 const key = Buffer.from(keyB64, 'base64');
 if (key.length !== 32) { console.error('BACKUP_KEY 32 baytlık base64 olmalı (openssl rand -base64 32).'); process.exit(1); }

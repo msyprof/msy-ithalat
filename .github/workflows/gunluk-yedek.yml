@@ -13,6 +13,7 @@ jobs:
     runs-on: ubuntu-24.04
     env:
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
       BACKUP_KEY: ${{ secrets.BACKUP_KEY }}
     steps:
       - name: Ayarlar var mı?
