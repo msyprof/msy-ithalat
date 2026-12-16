@@ -38,7 +38,8 @@ export async function resolveAlert(fd: FormData) {
   revalidatePath('/gumruk');
 }
 
-import { dutyFor, costDefaults, obligationsFor, recognizeImage, tcmbUsd, productDefaults } from '@/lib/feasibility';
+import { dutyFor, costDefaults, obligationsFor, recognizeImage, tcmbUsd, productDefaults, ugdFor } from '@/lib/feasibility';
+export async function ugdCheck(code: string) { await ctx('gumruk'); try { return { ok: await ugdFor(code) }; } catch (e) { return { error: (e as Error).message }; } }
 export async function feasibilityData(code: string, container: string, model = '') {
   await ctx('gumruk');
   // Her kaynak ayrı: biri hata verirse diğerleri yine gelir; hata ekranda adıyla gösterilir
@@ -111,7 +112,7 @@ export async function startGtipJob(i: { model: string; name: string; brand?: str
 export async function startObligationsJob(code: string, name: string, specs: string, fresh = false): Promise<{ jobId?: string; error?: string; cached?: Awaited<ReturnType<typeof obligationsFor>> }> {
   const c = await ctx('gumruk');
   // 30 gün içinde aynı GTİP için araştırma varsa hemen döndür
-  if (!fresh) { const [x] = await sql`select 1 from gtip_obligations where code = ${String(code).replace(/\D/g, '')} and created_at > now() - interval '30 days' limit 1`; if (x) { const r = await researchObligations(code, name, specs, false); return r.ok ? { cached: r.ok } : { error: r.error }; } }
+  if (!fresh) { const [x] = await sql`select 1 from gtip_obligations where code = ${String(code).replace(/\D/g, '')} and created_at > now() - interval '30 days' and created_at > '2026-12-17T00:30:00Z' limit 1`; if (x) { const r = await researchObligations(code, name, specs, false); return r.ok ? { cached: r.ok } : { error: r.error }; } }
   await c.log('yukumluluk_arastirildi', { gtip: code });
   return startJob('yukumluluk', { code: String(code).slice(0, 20), name: String(name).slice(0, 300), specs: String(specs ?? '').slice(0, 1500), fresh }, c.me.id);
 }

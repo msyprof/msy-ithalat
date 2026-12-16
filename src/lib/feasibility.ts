@@ -70,6 +70,20 @@ export async function costDefaults(container: string) {
   return { avg, avgUsd, files: use.length, sameType: same.length > 0 };
 }
 
+/** GTİP'in hangi ürün güvenliği tebliği listelerinde olduğu (kesin, resmî listeden). */
+export async function ugdFor(code: string) {
+  const d = digits(code);
+  const rows = await sql`select k.code, k.ex, k.ek, t.id, t.name, t.birim, t.source_url, t.notes from ugd_kodlar k join ugd_tebligler t on t.id = k.teblig_id where ${d} like k.code || '%' order by length(k.code) desc`;
+  const [{ n }] = await sql`select count(*)::int as n from ugd_tebligler`;
+  // OCR ile okunamayan kayıtlardan bu GTİP'e yakın olan var mı (ilk 6 hane)? Varsa kesin "gerekmez" denmez.
+  const near = await sql`select id, r from ugd_tebligler, unnest(review) r where regexp_replace(r, '\\D', '', 'g') like ${d.slice(0, 6) + '%'}`;
+  const seen = new Set<string>(); const hits: { teblig: string; name: string; birim: string | null; ek: string | null; ex: boolean; listed: string; url: string | null; notes: string | null }[] = [];
+  for (const r of rows) { const k = r.id + '|' + (r.ek ?? ''); if (seen.has(k)) continue; seen.add(k); hits.push({ teblig: r.id, name: r.name, birim: r.birim, ek: r.ek, ex: r.ex, listed: r.code, url: r.source_url, notes: r.notes }); }
+  return { loaded: n, hits, near: near.map(x => `${x.id}: ${x.r}`) };
+}
+
+// Bu tarihten önceki araştırmalar eski (belirsiz ifadeli) istemle yapıldı; yeniden araştırılır.
+const OB_SINCE = new Date('2026-12-17T00:30:00Z');
 export type Obligation = { title: string; status: 'zorunlu' | 'kontrol' | 'yok'; detail: string; source: string; url?: string };
 /** Metindeki {"items": [...]} JSON'unu bulur: kod blokları, ön yazı ve boşluklu biçimleri tolere eder. */
 function findItemsJson(text: string): { items?: Obligation[]; summary?: string } | null {
@@ -88,7 +102,7 @@ export async function obligationsFor(code: string, name: string, specs: string, 
   const d = digits(code);
   if (d.length !== 12) throw new Error('Yükümlülük araştırması için 12 haneli GTİP gerekli.');
   if (!fresh) {
-    const [c] = await sql`select * from gtip_obligations where code = ${d} and created_at > now() - interval '30 days' order by created_at desc limit 1`;
+    const [c] = await sql`select * from gtip_obligations where code = ${d} and created_at > now() - interval '30 days' and created_at > ${OB_SINCE} order by created_at desc limit 1`;
     if (c) return { items: c.items as Obligation[], sources: c.sources as { url: string; title: string }[], summary: c.summary as string, at: new Date(c.created_at).toISOString(), cached: true };
   }
   let items: Obligation[]; let sources: { url: string; title: string }[] = []; let summary = ''; let model = 'test-modu';
@@ -96,7 +110,9 @@ export async function obligationsFor(code: string, name: string, specs: string, 
     items = [{ title: 'TAREKS ürün güvenliği denetimi', status: 'zorunlu', detail: 'Test modu örneği.', source: 'ÜGD 2026/32' }];
     summary = 'Test modu.';
   } else {
-    const q = `GTİP: ${dotted(d)}\nÜrün: ${name}\nTeknik özellikler: ${specs || '—'}\nMenşe: Çin Halk Cumhuriyeti\n\nBu ürünü Türkiye'ye ithal ederken güncel (${new Date().getFullYear()}) mevzuata göre gereken belge, izin ve denetimleri araştır:\n- Ürün güvenliği denetimi (hangi ÜGD tebliği, TAREKS, denetim kuruluşu: TSE vb.)\n- CE işareti, uygunluk beyanı ve hangi yönetmelikler (makine, EMC, LVD, gürültü, emisyon vb.)\n- Ölçüm/test raporu gereklilikleri (ör. gürültü ölçümü, egzoz emisyonu)\n- Türkçe kullanım kılavuzu, garanti belgesi, satış sonrası hizmet\n- Çin menşei için damping, gözetim veya ek mali yükümlülük\n- Varsa diğer izin/lisanslar\nSonunda yalnızca şu JSON'u ver: {"items":[{"title":string,"status":"zorunlu"|"kontrol"|"yok","detail":string,"source":string,"url":string}],"summary":string}`;
+    const u = await ugdFor(d).catch(() => ({ loaded: 0, hits: [] as Awaited<ReturnType<typeof ugdFor>>['hits'] }));
+    const ugdFacts = u.loaded ? (u.hits.length ? 'KESİN BİLGİ (resmî tebliğ eki listelerinden): Bu GTİP şu ürün güvenliği tebliği listelerinde VAR, TAREKS başvurusu ZORUNLU: ' + u.hits.map(h => `ÜGD ${h.teblig} ${h.name}${h.ek ? ' ' + h.ek : ''}${h.ex ? ' (ex: yalnız tanıma uyanlar)' : ''}, denetim birimi: ${h.birim ?? '—'}`).join('; ') : `KESİN BİLGİ (resmî tebliğ eki listelerinden): Bu GTİP, ${u.loaded} adet 2026 ürün güvenliği tebliğinin hiçbirinin listesinde YOK; ithalatta TAREKS ürün güvenliği denetimi GEREKMEZ.`) : '';
+    const q = `${ugdFacts ? ugdFacts + '\nBu kesin bilgiyi tekrar sorgulama; kendi maddelerini buna göre yaz.\n\n' : ''}GTİP: ${dotted(d)}\nÜrün: ${name}\nTeknik özellikler: ${specs || '—'}\nMenşe: Çin Halk Cumhuriyeti\n\nBu ürünü Türkiye'ye ithal ederken güncel (${new Date().getFullYear()}) mevzuata göre gereken belge, izin ve denetimleri araştır:\n- Ürün güvenliği denetimi (hangi ÜGD tebliği, TAREKS, denetim kuruluşu: TSE vb.)\n- CE işareti, uygunluk beyanı ve hangi yönetmelikler (makine, EMC, LVD, gürültü, emisyon vb.)\n- Ölçüm/test raporu gereklilikleri (ör. gürültü ölçümü, egzoz emisyonu)\n- Türkçe kullanım kılavuzu, garanti belgesi, satış sonrası hizmet\n- Çin menşei için damping, gözetim veya ek mali yükümlülük\n- Varsa diğer izin/lisanslar\nKURALLAR: Her madde için kesin karar ver: "zorunlu" veya "yok". "kontrol" yalnızca resmî kaynakta hiç bilgi bulunamazsa kullanılır ve detail içinde neden belirsiz olduğunu tek cümleyle yaz. "Kontrol edilmeli/doğrulanmalı" gibi ifadeleri kullanma. Gümrük vergisi, ilave gümrük vergisi ve KDV oranlarını YAZMA (sistem bunları resmî tablolardan ayrıca hesaplıyor). Kısa ve net yaz.\nSonunda yalnızca şu JSON'u ver: {"items":[{"title":string,"status":"zorunlu"|"kontrol"|"yok","detail":string,"source":string,"url":string}],"summary":string}`;
     const tools = [{ type: 'web_search_20250305', name: 'web_search', max_uses: 5, allowed_domains: ['resmigazete.gov.tr', 'ticaret.gov.tr', 'tse.org.tr', 'mevzuat.gov.tr', 'sanayi.gov.tr', 'csb.gov.tr', 'tareks.ticaret.gov.tr'] }];
     // Web araması uzun sürerse API "pause_turn" ile durur; konuşmayı sürdürerek tamamlatırız (en fazla 4 tur)
     const msgs: { role: string; content: unknown }[] = [{ role: 'user', content: [{ type: 'text', text: q }] }];
