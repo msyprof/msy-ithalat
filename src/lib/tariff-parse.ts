@@ -120,6 +120,11 @@ export function chapterLines(c: Cells): TariffLine[] {
     if (/^\d{2}\.\d{2}$/.test(code)) {
       heading = { level: 0, text: clean(text), parent: null, code, unit: null, duty: null }; stack = [heading]; last = heading; out.push(heading); continue;
     }
+    // Alt bölümü olmayan pozisyonlar "11.01" yerine "1101.00" biçiminde başlık olarak yazılır
+    const code4 = code.replace(/\./g, '').slice(0, 4);
+    if (CODEANY.test(code) && (!heading || heading.code!.replace(/\./g, '').slice(0, 4) !== code4)) {
+      heading = { level: 0, text: clean(text), parent: null, code, unit: null, duty: null }; stack = [heading]; last = heading; out.push(heading); continue;
+    }
     if (!heading) continue;
     const m = text.match(/^\s*((?:-\s*)+)/);
     if (!m && !CODEANY.test(code)) {
