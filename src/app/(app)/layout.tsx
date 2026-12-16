@@ -18,9 +18,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     <main>
       <div className="top">
         <BackButton />
-        {aiProvider() === 'mock' ? <span className="pill w">Test modu · yapay zekâ yalnızca örnek belgeleri okur</span> : <span />}
+        {aiProvider() === 'mock' ? <span className="pill w hide-m">Test modu · yapay zekâ yalnızca örnek belgeleri okur</span> : <span />}
         <div className="usr"><span className="nm">{me.fullName} · {ROLE_LABELS[me.role]}</span><span className="av">{initials}</span>
-          <form action={logoutAction}><button className="btn sm">Güvenli çıkış</button></form></div>
+          <form action={logoutAction}><button className="btn sm" aria-label="Güvenli çıkış"><span className="hide-m">Güvenli </span>Çıkış</button></form></div>
       </div>
       <div className="view">{children}</div>
     </main>

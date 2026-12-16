@@ -12,8 +12,10 @@ export default function ProductForm({ p = {}, suppliers }: { p?: Record<string, 
     <div className="form-grid">
       {f('model', 'Model', { req: true })}
       <div><label htmlFor="supplier_id">Tedarikçi</label><select id="supplier_id" name="supplier_id" className="fi" defaultValue={String(p.supplier_id ?? '')}><option value="">—</option>{suppliers.map(s => <option key={s.id} value={s.id}>{s.short_name}</option>)}</select></div>
-      {f('gtip', 'GTİP')}
+      {f('gtip', 'GTİP (12 hane)')}
       {f('description', 'Açıklama', { req: true, full: true })}
+      {f('brand', 'Marka')}
+      <div className="full"><label htmlFor="specs">Teknik özellikler (GTİP kontrolü için)</label><textarea id="specs" name="specs" className="fi" rows={2} defaultValue={String(p.specs ?? '')} placeholder="ör. 52 cc benzinli iki zamanlı motor, 1,4 kW, sırt tipi" /></div>
       {f('unit_weight_kg', 'Birim brüt ağırlık (kg) · ör. 6,5')}{f('units_per_carton', 'Koli içi adet', { type: 'number', step: '1' })}
       <fieldset className="full" style={{ border: '1px solid var(--ln)', borderRadius: 6, padding: '10px 14px' }}><legend style={{ padding: '0 6px', fontWeight: 600 }}>Zorunlu direktifler (uygunluk beyanında bulunması gerekenler)</legend>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(260px,1fr))', gap: '6px 14px' }}>{COMMON_DIRECTIVES.map(d => <label key={d.key} style={{ display: 'flex', gap: 8, alignItems: 'center', fontWeight: 400 }}><input type="checkbox" name="dir" value={d.key} defaultChecked={has(d.key)} />{d.label}</label>)}</div>
@@ -22,6 +24,6 @@ export default function ProductForm({ p = {}, suppliers }: { p?: Record<string, 
       </fieldset>
       <div className="full"><label htmlFor="notes">Notlar</label><textarea id="notes" name="notes" className="fi" defaultValue={String(p.notes ?? '')} /></div>
     </div>
-    <p className="note">GTİP sınıflandırmasını gümrük müşavirinizle teyit ederek girin.</p>
+    <p className="note">GTİP'i burada elle değiştirirseniz önceki onay kalkar; ürün sayfasındaki “GTİP kontrolü” bölümünden kontrol edip onaylayın.</p>
   </ActionForm>);
 }

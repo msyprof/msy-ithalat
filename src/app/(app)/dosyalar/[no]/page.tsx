@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import TabScroll from '@/components/TabScroll';
 import { notFound } from 'next/navigation';
 import { requireUser } from '@/lib/auth';
 import { sql } from '@/lib/db';
@@ -40,7 +41,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
   const nextMissing = f.status < 6 ? missingFor(f.status + 1, have).filter(x => !missing.includes(x)) : [];
   const paid = payments.filter(p => p.paid_at).reduce((s, p) => s + num(p.amount), 0);
   const href = (t: string) => `/dosyalar/${no}?sekme=${t}`;
-  const prods = tab === 'kalemler' ? await sql<{ model: string; description: string; gtip: string | null; unit_weight_kg: string | null }[]>`select model, description, gtip, unit_weight_kg::text from products order by model` : [];
+  const prods = tab === 'kalemler' ? await sql<{ model: string; description: string; gtip: string | null; unit_weight_kg: string | null; brand: string | null; specs: string | null; gtip_ok: boolean }[]>`select model, description, gtip, unit_weight_kg::text, brand, specs, (gtip_approved_at is not null) as gtip_ok from products order by model` : [];
   const logs = tab === 'gecmis' ? await sql`select at, action, detail, user_email from audit_log where detail->>'dosya' = ${no} order by at desc limit 200` : [];
   const cv = f.container_no ? containerValid(f.container_no) : null;
   const badCount = A.open.length + A.certBad.length + A.labelBad.length + A.declBad.length;
@@ -189,7 +190,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
       <StatusPill s={f.status} /><Link className="btn" href="/dosyalar">← Dosyalar</Link></PageHead>
     <div className="card" style={{ marginBottom: 16, paddingBottom: 8 }}><Flow labels={STATUS} current={f.status} /></div>
     {missing.length > 0 && tab !== 'belgeler' && <div className="miss"><div><b>Bu aşama için {missing.length} zorunlu belge eksik</b><span>{missing.map(x => x.label).join(', ')}</span></div><Link className="btn p" href={href('belgeler')}>Belgeleri yükle →</Link></div>}
-    <nav className="tabs">{TABS.map(([k, l]) => <Link key={k} href={href(k)} className={tab === k ? 'on' : ''}>{l}
+    <TabScroll /><nav className="tabs">{TABS.map(([k, l]) => <Link key={k} href={href(k)} className={tab === k ? 'on' : ''}>{l}
       {k === 'belgeler' && missing.length ? <> <span className="pill r">{missing.length} eksik</span></> : null}
       {k === 'kontrol' && badCount ? <> <span className="pill r">{badCount}</span></> : null}</Link>)}</nav>
     {body}

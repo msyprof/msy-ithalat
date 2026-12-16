@@ -28,6 +28,7 @@ export const ACTION_LABELS: Record<string, string> = {
   aktarim_yapildi: 'Eski kayıtlar aktarıldı',
   yedek_indirildi: 'Tam yedek indirildi',
   ornek_veriler_silindi: 'Örnek (test) veriler silindi',
+  tarife_yuklendi: 'Resmî tarife cetveli yüklendi', gtip_kontrol: 'GTİP kontrolü yapıldı', gtip_onaylandi: 'GTİP onaylandı', gtip_kendi_kodu: 'GTİP: kullanıcı kendi kodunda kaldı (gerekçeli)', tarife_uyarisi_kapatildi: 'Tarife değişikliği uyarısı kapatıldı',
   belge_onaylandi: 'Belge onaylı referans olarak işaretlendi', belge_turu_degisti: 'Belge türü değiştirildi', belge_onayi_kaldirildi: 'Belgenin onaylı referans işareti kaldırıldı',
 };
 

@@ -15,3 +15,5 @@ do $$ begin
 end $$;
 grant select, insert, update, delete on msy.suppliers, msy.products, msy.import_files, msy.import_items, msy.check_decisions, msy.payments, msy.import_costs, msy.import_batches to msy_app;
 grant select, insert, update on msy.documents to msy_app;   -- belgeler silinmez, "çöp kutusuna" işaretlenir
+grant select, insert, update, delete on msy.tariff_versions, msy.tariff_lines, msy.tariff_alerts to msy_app;
+grant select, insert, update on msy.gtip_checks to msy_app;    -- GTİP kontrol kayıtları silinmez

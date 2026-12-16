@@ -107,3 +107,34 @@ textarea.fi{min-height:80px;width:100%}
 .msg.w{background:var(--wb);color:var(--wk);border-left:4px solid #d99a00}
 .remember{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;align-items:start;margin-top:16px;font-size:14px;color:#e4e6e9;cursor:pointer}.remember input{width:18px;height:18px;margin:1px 0 0;accent-color:var(--red)}.remember small{grid-column:2;color:#9aa0a7;font-size:12.5px;line-height:1.4}
 .top .back{font-weight:600}
+/* GTİP kontrol paneli */
+.gtip-panel{padding:6px 2px;max-width:900px}
+.gtip-panel label{display:block;font-size:13px;color:var(--mu);margin:8px 0 3px}
+.gres{border-radius:8px;padding:12px 14px;margin:10px 0;border:1px solid}
+.gres h3{font-size:15px;margin:0 0 4px}.gres p{margin:6px 0}
+.gres.ok{background:var(--okb);border-color:var(--ok)}.gres.ok h3{color:var(--ok)}
+.gres.bad{background:var(--rt);border-color:var(--red);border-left:6px solid var(--red)}.gres.bad h3{color:var(--rk);letter-spacing:.02em}
+.gres.w{background:var(--wb);border-color:var(--wk)}.gres.w h3{color:var(--wk)}
+.galt{border:1px solid var(--ln);border-radius:8px;padding:10px 12px;margin-top:8px;background:var(--pn)}
+.ghist{border-left:3px solid var(--ant);padding:6px 10px;background:var(--pn);border-radius:0 6px 6px 0;font-size:13px;margin-top:10px}
+@media(max-width:700px){.gtip-panel .form-grid{grid-template-columns:minmax(0,1fr)!important}}
+/* Mobil düzen */
+.tabs a{flex:none}
+@media(max-width:900px){
+  .hide-m{display:none!important}
+  .top{position:sticky;top:0;z-index:6;padding:8px 12px;gap:8px;box-shadow:0 2px 8px rgba(0,0,0,.06)}
+  .top .usr{gap:8px}.top .usr .av{width:30px;height:30px;font-size:12px}
+  .side-logo{padding:0 14px 6px}.side-logo img{max-width:118px}.side-logo span{font-size:10.5px;margin-top:3px}
+  .side nav a{padding:9px 11px;font-size:14px}
+  .ph{gap:10px;margin-bottom:14px}.ph h1{font-size:22px;line-height:1.2}.ph p{font-size:14px}
+  .flow div{min-width:78px;font-size:12px}
+  .card{padding:14px}
+  .kpi b{font-size:22px}
+  .t td,.t th{padding:8px 8px}
+  .btn{min-height:40px}
+}
+@media(max-width:480px){
+  .view{padding:12px}
+  .kpis{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+  .ph .btn{padding:8px 12px}
+}

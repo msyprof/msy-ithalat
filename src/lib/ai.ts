@@ -33,7 +33,7 @@ async function asContent(buf: Buffer, mime: string) {
   throw new Error('Bu dosya türü yapay zekâ ile okunamıyor');
 }
 
-function parseJson(text: string): Extracted {
+export function parseJson(text: string): Extracted {
   const a = text.indexOf('{'), b = text.lastIndexOf('}');
   if (a < 0 || b < a) throw new Error('Yapay zekâ cevabı JSON değil');
   return JSON.parse(text.slice(a, b + 1));
@@ -55,12 +55,18 @@ export async function extract(docType: string, buf: Buffer, mime: string): Promi
   if (p === 'yok') throw new Error('Yapay zekâ anahtarı (ANTHROPIC_API_KEY) henüz tanımlı değil');
   const prompt = PROMPTS[docType];
   if (!prompt) throw new Error('Bu belge türü için yapay zekâ okuması tanımlı değil');
+  const { text, model } = await callClaude([...await asContent(buf, mime), { type: 'text', text: prompt + '\n' + COMMON }],
+    'You extract data from import/trade documents for an import management system. Be exact; never invent values.', 4000);
+  return { data: parseJson(text), model };
+}
+
+/** Claude'a tek mesaj gönderir, metin cevabı döndürür. Hata mesajları Türkçe. */
+export async function callClaude(content: unknown[], system: string, maxTokens = 2000): Promise<{ text: string; model: string }> {
+  if (aiProvider() !== 'anthropic') throw new Error('Yapay zekâ anahtarı (ANTHROPIC_API_KEY) henüz tanımlı değil');
   const r = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: { 'x-api-key': process.env.ANTHROPIC_API_KEY!, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-    body: JSON.stringify({ model: aiModel(), max_tokens: 4000,
-      system: 'You extract data from import/trade documents for an import management system. Be exact; never invent values.',
-      messages: [{ role: 'user', content: [...await asContent(buf, mime), { type: 'text', text: prompt + '\n' + COMMON }] }] }),
+    body: JSON.stringify({ model: aiModel(), max_tokens: maxTokens, system, messages: [{ role: 'user', content }] }),
     signal: AbortSignal.timeout(55_000),
   });
   if (!r.ok) {
@@ -75,5 +81,5 @@ export async function extract(docType: string, buf: Buffer, mime: string): Promi
   }
   const j = await r.json();
   const text = (j.content ?? []).filter((c: { type: string }) => c.type === 'text').map((c: { text: string }) => c.text).join('');
-  return { data: parseJson(text), model: j.model ?? aiModel() };
+  return { text, model: j.model ?? aiModel() };
 }
