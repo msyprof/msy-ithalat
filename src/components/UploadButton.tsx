@@ -15,7 +15,7 @@ export async function uploadOne(no: string, type: string, file: File, onStep?: (
   const p = await prepareUpload(no, type, file.name, file.size, sha);
   if ('error' in p && p.error) throw new Error(p.error);
   onStep?.('Yükleniyor…');
-  const put = await fetch((p as { url: string }).url, { method: 'PUT', body: buf });
+  const put = await fetch((p as { url: string }).url, { method: 'PUT', body: buf, headers: { 'content-type': 'application/octet-stream' } });
   if (!put.ok) throw new Error('Yükleme başarısız (' + put.status + ')');
   onStep?.('Doğrulanıyor…');
   const f = await finalizeUpload((p as { token: string }).token, source ?? 'yukleme', sourcePath);

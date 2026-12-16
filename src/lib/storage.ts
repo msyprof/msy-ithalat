@@ -12,25 +12,38 @@ const r2 = () => {
   if (!a || !k || !sk || !b) return null;
   return { client: new AwsClient({ accessKeyId: k, secretAccessKey: sk, service: 's3', region: 'auto' }), base: `https://${a}.r2.cloudflarestorage.com/${b}` };
 };
+// Supabase Storage (gizli kova). Anahtar yalnızca sunucuda kullanılır.
+const sb = () => {
+  const { SUPABASE_URL: u, SUPABASE_SECRET_KEY: k } = process.env;
+  if (!u || !k) return null;
+  const bucket = process.env.STORAGE_BUCKET || 'belgeler';
+  return { base: u.replace(/\/$/, '') + '/storage/v1', bucket, h: { apikey: k, Authorization: `Bearer ${k}` } };
+};
 const localDir = () => {
   if (process.env.NODE_ENV === 'production' && process.env.ALLOW_LOCAL_STORAGE !== '1') throw new Error('Belge deposu (Cloudflare R2) ayarları eksik');
   return process.env.STORAGE_DIR || join(process.cwd(), '.storage');
 };
 const safeKey = (key: string) => { if (!/^[a-z0-9/_-]+$/i.test(key) || key.includes('..')) throw new Error('Geçersiz depo anahtarı'); return key; };
 
-export const storageMode = () => (r2() ? 'r2' : 'yerel');  // canlıda yerel depo kapalıdır (ALLOW_LOCAL_STORAGE yalnızca test için)
+export const storageMode = () => (sb() ? 'supabase' : r2() ? 'r2' : 'yerel');  // canlıda yerel depo kapalıdır (ALLOW_LOCAL_STORAGE yalnızca test için)
 
 async function putRaw(key: string, body: Buffer) {
+  const S = sb();
+  if (S) { const r = await fetch(`${S.base}/object/${S.bucket}/${safeKey(key)}`, { method: 'POST', headers: { ...S.h, 'content-type': 'application/octet-stream', 'x-upsert': 'true' }, body: new Uint8Array(body) }); if (!r.ok) throw new Error(`Depoya yazılamadı (${r.status})`); return; }
   const c = r2();
   if (c) { const r = await c.client.fetch(`${c.base}/${safeKey(key)}`, { method: 'PUT', body: new Uint8Array(body) }); if (!r.ok) throw new Error(`Depoya yazılamadı (${r.status})`); return; }
   const p = join(localDir(), safeKey(key)); await mkdir(dirname(p), { recursive: true }); await writeFile(p, body);
 }
 export async function getRaw(key: string): Promise<Buffer> {
+  const S = sb();
+  if (S) { const r = await fetch(`${S.base}/object/authenticated/${S.bucket}/${safeKey(key)}`, { headers: S.h }); if (!r.ok) throw new Error(`Depodan okunamadı (${r.status})`); return Buffer.from(await r.arrayBuffer()); }
   const c = r2();
   if (c) { const r = await c.client.fetch(`${c.base}/${safeKey(key)}`); if (!r.ok) throw new Error(`Depodan okunamadı (${r.status})`); return Buffer.from(await r.arrayBuffer()); }
   return readFile(join(localDir(), safeKey(key)));
 }
 export async function delRaw(key: string) {
+  const S = sb();
+  if (S) { await fetch(`${S.base}/object/${S.bucket}`, { method: 'DELETE', headers: { ...S.h, 'content-type': 'application/json' }, body: JSON.stringify({ prefixes: [safeKey(key)] }) }); return; }
   const c = r2();
   if (c) { await c.client.fetch(`${c.base}/${safeKey(key)}`, { method: 'DELETE' }); return; }
   await unlink(join(localDir(), safeKey(key))).catch(() => {});
@@ -58,6 +71,13 @@ export const getDecrypted = async (key: string) => decrypt(await getRaw(key));
 
 /** Tarayıcının dosyayı doğrudan geçici alana yüklemesi için 10 dakikalık adres üretir. */
 export async function uploadUrl(tmpKey: string): Promise<string> {
+  const S = sb();
+  if (S) {
+    const r = await fetch(`${S.base}/object/upload/sign/${S.bucket}/${safeKey(tmpKey)}`, { method: 'POST', headers: { ...S.h, 'content-type': 'application/json' }, body: '{}' });
+    if (!r.ok) throw new Error(`Yükleme adresi alınamadı (${r.status})`);
+    const j = await r.json();
+    return S.base + j.url;   // tarayıcı bu tek kullanımlık adrese doğrudan yükler (2 saat geçerli)
+  }
   const c = r2();
   if (c) {
     const signed = await c.client.sign(`${c.base}/${safeKey(tmpKey)}?X-Amz-Expires=600`, { method: 'PUT', aws: { signQuery: true } });

@@ -7,7 +7,7 @@ const csp = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
   "font-src 'self'",
-  "connect-src 'self' https://*.r2.cloudflarestorage.com",
+  "connect-src 'self' https://*.supabase.co https://*.r2.cloudflarestorage.com",
   "frame-ancestors 'none'",
   "form-action 'self'",
   "base-uri 'self'",
