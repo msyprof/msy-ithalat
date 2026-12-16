@@ -4,6 +4,7 @@ import { MODULES } from '@/lib/modules';
 import SideNav from '@/components/SideNav';
 import { IdleGuard } from '@/components/forms';
 import { logoutAction } from '@/app/actions';
+import { aiProvider } from '@/lib/ai';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,7 +16,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     <aside className="side"><div className="brand"><b>MSY</b>İthalat</div><SideNav mods={mods} /></aside>
     <main>
       <div className="top">
-        {process.env.AI_PROVIDER === 'mock' ? <span className="pill w">Test modu · yapay zekâ yalnızca örnek belgeleri okur</span> : <span />}
+        {aiProvider() === 'mock' ? <span className="pill w">Test modu · yapay zekâ yalnızca örnek belgeleri okur</span> : <span />}
         <div className="usr"><span className="nm">{me.fullName} · {ROLE_LABELS[me.role]}</span><span className="av">{initials}</span>
           <form action={logoutAction}><button className="btn sm">Güvenli çıkış</button></form></div>
       </div>

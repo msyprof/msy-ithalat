@@ -38,7 +38,8 @@ function parseJson(text: string): Extracted {
   return JSON.parse(text.slice(a, b + 1));
 }
 
-export function aiProvider() { return process.env.AI_PROVIDER === 'mock' ? 'mock' : process.env.ANTHROPIC_API_KEY ? 'anthropic' : 'yok'; }
+// Gerçek anahtar tanımlıysa her zaman gerçek yapay zekâ kullanılır; test modu yalnızca anahtar yokken geçerlidir.
+export function aiProvider() { return process.env.ANTHROPIC_API_KEY ? 'anthropic' : process.env.AI_PROVIDER === 'mock' ? 'mock' : 'yok'; }
 export const aiModel = () => process.env.AI_MODEL || 'claude-sonnet-5-5';
 
 export async function extract(docType: string, buf: Buffer, mime: string): Promise<{ data: Extracted; model: string }> {
