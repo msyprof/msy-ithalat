@@ -1,4 +1,4 @@
-import 'server-only';
+// Not: Bu dosya Netlify arka plan fonksiyonunda (netlify/functions/ai-job-background) da kullanıldığı için 'server-only' işaretlenmedi; yalnızca sunucuda içe aktarılır.
 import postgres from 'postgres';
 import { env } from './env';
 

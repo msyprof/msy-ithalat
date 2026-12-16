@@ -1,4 +1,4 @@
-import 'server-only';
+// Not: Bu dosya Netlify arka plan fonksiyonunda (netlify/functions/ai-job-background) da kullanıldığı için 'server-only' işaretlenmedi; yalnızca sunucuda içe aktarılır.
 // Maliyet fizibilitesi için veri: resmî vergi oranları, geçmiş masraf ortalamaları, yükümlülük araştırması, fotoğraftan tanıma.
 import { sql } from './db';
 import { aiProvider, callClaude } from './ai';

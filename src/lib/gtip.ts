@@ -1,4 +1,4 @@
-import 'server-only';
+// Not: Bu dosya Netlify arka plan fonksiyonunda (netlify/functions/ai-job-background) da kullanıldığı için 'server-only' işaretlenmedi; yalnızca sunucuda içe aktarılır.
 // GTİP eşleştirme ve kontrol. Kurallar:
 //  - Yapay zekâ YALNIZCA yüklü resmî tarife cetvelindeki kodlar arasından seçebilir; listede olmayan kod atılır.
 //  - Bilgi yetersizse sonuç "eksik_bilgi" olur ve onay verilemez.

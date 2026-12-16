@@ -57,3 +57,59 @@ export async function recognizeProduct(b64: string, mime: string) {
   try { const r = await recognizeImage(String(b64), String(mime)); await c.log('fotograftan_tanima', { ad: r.name }); return { ok: r }; }
   catch (e) { return { error: (e as Error).message }; }
 }
+
+const FEAS_KEYS = ['ct', 'price', 'upc', 'ckg', 'dim', 'fr', 'ins', 'bank', 'fx', 'gv', 'igv', 'liman', 'antrepo', 'musavir', 'tse', 'nakliye', 'diger'];
+/** Konteyner fizibilitesi girişlerini sorgu kaydına yazar (yalnızca bilinen alanlar, kısa metin). */
+export async function saveFeas(checkId: string, values: Record<string, string>) {
+  await ctx('gumruk');
+  if (!/^[0-9a-f-]{36}$/.test(checkId)) return;
+  const v: Record<string, string> = {};
+  for (const k of FEAS_KEYS) if (values?.[k] != null) v[k] = String(values[k]).slice(0, 40);
+  await sql`update gtip_checks set feas = ${sql.json(v as never)} where id = ${checkId}`;
+}
+
+import { headers } from 'next/headers';
+import { createJob, runJob, signJob, type JobKind } from '@/lib/jobs';
+/** İşi başlatır. Canlıda Netlify arka plan fonksiyonuna devreder (süre sınırı yok); yerel/testte hemen çalıştırır. */
+async function startJob(kind: JobKind, input: Record<string, unknown>, userId: string): Promise<{ jobId?: string; error?: string }> {
+  const id = await createJob(kind, input, userId);
+  const local = /@(localhost|127\.0\.0\.1)[:/]/.test(process.env.DATABASE_URL ?? '') || process.env.AI_INLINE === '1';
+  if (local) { await runJob(id); return { jobId: id }; }
+  const h = await headers(); const host = h.get('x-forwarded-host') ?? h.get('host');
+  try {
+    const r = await fetch(`https://${host}/.netlify/functions/ai-job-background`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, sig: signJob(id) }), signal: AbortSignal.timeout(8000) });
+    if (!r.ok && r.status !== 202) return { error: `Arka plan işi başlatılamadı (${r.status}).` };
+  } catch { return { error: 'Arka plan işi başlatılamadı. Tekrar deneyin.' }; }
+  return { jobId: id };
+}
+/** İşin durumunu döndürür (yalnızca işi başlatan kullanıcı görebilir). */
+export async function pollJob(id: string) {
+  const c = await ctx('gumruk');
+  if (!/^[0-9a-f-]{36}$/.test(id)) return { status: 'hata', error: 'Geçersiz iş.' };
+  const [j] = await sql`select status, result, error, created_at from ai_jobs where id = ${id} and user_id = ${c.me.id}`;
+  if (!j) return { status: 'hata', error: 'İş bulunamadı.' };
+  if (j.status === 'bekliyor' && Date.now() - new Date(j.created_at).getTime() > 60_000) return { status: 'hata', error: 'İş başlatılamadı. Tekrar deneyin.' };
+  return { status: j.status as string, result: j.result, error: j.error as string | null };
+}
+export async function startGtipJob(i: { model: string; name: string; brand?: string; specs?: string; userCode?: string; saveSpecs?: boolean; free?: boolean }) {
+  const c = await ctx('urun');
+  const clip = (x: unknown, n: number) => String(x ?? '').slice(0, n);
+  const inp = { model: clip(i.model, 80).trim() || (i.free ? 'SERBEST SORGU' : ''), name: clip(i.name, 300).trim(), brand: clip(i.brand, 80).trim(), specs: clip(i.specs, 1500).trim(), userCode: clip(i.userCode, 30) };
+  if (!inp.model || !inp.name) return { error: 'GTİP kontrolü için model ve ürün adı gerekli.' };
+  if (i.saveSpecs && !i.free && (inp.brand || inp.specs)) await sql`update products set brand = coalesce(nullif(${inp.brand}, ''), brand), specs = coalesce(nullif(${inp.specs}, ''), specs) where lower(model) = lower(${inp.model})`;
+  await c.log('gtip_kontrol', { model: inp.model });
+  return startJob('gtip', inp, c.me.id);
+}
+export async function startObligationsJob(code: string, name: string, specs: string, fresh = false): Promise<{ jobId?: string; error?: string; cached?: Awaited<ReturnType<typeof obligationsFor>> }> {
+  const c = await ctx('gumruk');
+  // 30 gün içinde aynı GTİP için araştırma varsa hemen döndür
+  if (!fresh) { const [x] = await sql`select 1 from gtip_obligations where code = ${String(code).replace(/\D/g, '')} and created_at > now() - interval '30 days' limit 1`; if (x) { const r = await researchObligations(code, name, specs, false); return r.ok ? { cached: r.ok } : { error: r.error }; } }
+  await c.log('yukumluluk_arastirildi', { gtip: code });
+  return startJob('yukumluluk', { code: String(code).slice(0, 20), name: String(name).slice(0, 300), specs: String(specs ?? '').slice(0, 1500), fresh }, c.me.id);
+}
+export async function startPhotoJob(b64: string, mime: string) {
+  const c = await ctx('gumruk');
+  if (!/^image\/(jpeg|png|webp)$/.test(mime) || String(b64).length > 7_000_000) return { error: 'Fotoğraf uygun değil (JPG/PNG, en fazla ~5 MB).' };
+  await c.log('fotograftan_tanima', {});
+  return startJob('foto', { b64: String(b64), mime }, c.me.id);
+}

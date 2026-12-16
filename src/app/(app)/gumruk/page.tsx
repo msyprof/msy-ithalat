@@ -10,10 +10,13 @@ import { resolveAlert } from './actions';
 const RES: Record<string, [string, string]> = { uyumlu: ['ok', 'Uyumlu'], uyumsuz: ['r', 'Uyumsuz'], oneri: ['w', 'Öneri'], eksik_bilgi: ['w', 'Bilgi eksik'], bulunamadi: ['r', 'Kod cetvelde yok'] };
 const KIND: Record<string, string> = { kod_yok: 'Kod yeni cetvelde yok', tanim_degisti: 'Kodun tanımı değişti', eksik_hane: 'Kod 12 hane değil' };
 
-export default async function Page() {
+export default async function Page({ searchParams }: { searchParams: Promise<{ tekrar?: string }> }) {
+  const sp = await searchParams;
   await requireUser('gumruk');
   const rows = await sql`select f.*, s.short_name, (select count(*)::int from import_items i where i.file_id = f.id and i.gtip is null) as no_gtip from import_files f join suppliers s on s.id = f.supplier_id where f.status >= 3 order by f.eta desc nulls last`;
   const [ver] = await sql`select v.*, u.full_name from tariff_versions v left join users u on u.id = v.loaded_by where v.is_active order by v.id desc limit 1`;
+  const [pre] = sp.tekrar && /^[0-9a-f-]{36}$/.test(sp.tekrar) ? await sql`select model, input, user_code from gtip_checks where id = ${sp.tekrar}` : [];
+  const prefill = pre ? { name: pre.input?.name ?? '', specs: pre.input?.specs ?? '', brand: pre.input?.brand ?? '', model: pre.model === 'SERBEST SORGU' ? (pre.input?.model ?? '') : pre.model, code: pre.user_code ?? '' } : undefined;
   const dsets = await sql`select kind, name, row_count, loaded_at from duty_sets where is_active`;
   const ds = (k: string) => dsets.find(d => d.kind === k);
   const alerts = await sql`select a.*, p.model, p.id as pid, v.name as vname from tariff_alerts a join products p on p.id = a.product_id join tariff_versions v on v.id = a.version_id where a.resolved_at is null order by a.created_at desc`;
@@ -31,7 +34,7 @@ export default async function Page() {
         <div className="sml"><b>{k === 'rejim' ? 'Gümrük vergisi · İthalat Rejimi Kararı ekli listeler' : 'İlave gümrük vergisi · İGV Kararı tabloları'}</b>{d ? <> — {d.name} · {Number(d.row_count).toLocaleString('tr-TR')} GTİP · {new Date(d.loaded_at).toLocaleDateString('tr-TR')}</> : <span style={{ color: 'var(--rk)' }}> — yüklenmedi</span>}</div>
         <TariffUpload kind={k} startOpen={!d} label={d ? 'Güncel tabloyu yükle' : 'Yükleme adımları'} suggest={k === 'rejim' ? `İthalat Rejimi ${new Date().getFullYear()}` : `İGV ${new Date().getFullYear()}`} /></div>; })}
     </div>
-    {ver && <div className="card" style={{ marginBottom: 16 }}><h2>Serbest GTİP sorgulama ve konteyner maliyet fizibilitesi</h2><FreeGtip /></div>}
+    {ver && <div className="card" style={{ marginBottom: 16 }}><h2 id="serbest">Serbest GTİP sorgulama ve konteyner maliyet fizibilitesi</h2><FreeGtip key={sp.tekrar ?? 'yeni'} prefill={prefill} /></div>}
     {alerts.length > 0 && <div className="card" style={{ marginBottom: 16, borderLeft: '4px solid var(--red)' }}><h2><span>Tarife değişikliği uyarıları</span><span className="pill r">{alerts.length}</span></h2>
       <p className="sml muted" style={{ marginTop: -4 }}>Hiçbir kod otomatik değiştirilmedi. Ürüne girip GTİP kontrolünü yeniden çalıştırın ve onaylayın.</p>
       <div className="scroll"><table className="t"><thead><tr><th>Ürün</th><th>Kayıtlı GTİP</th><th>Durum</th><th>Ayrıntı</th><th></th></tr></thead><tbody>
@@ -41,11 +44,11 @@ export default async function Page() {
       </tbody></table></div></div>}
     {ver && noCheck.length > 0 && <div className="card" style={{ marginBottom: 16 }}><h2><span>GTİP'i onaylanmamış ürünler</span><span className="pill w">{noCheck.length}</span></h2>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{noCheck.map(p => <Link key={p.id} className="btn sm" href={`/urunler/${p.id}#gtip-kontrol`}>{p.model}{p.gtip ? ` · ${p.gtip}` : ' · GTİP yok'}</Link>)}</div></div>}
-    <div className="card" style={{ marginBottom: 16 }}><h2>GTİP kontrol kayıtları</h2>{!checks.length ? <p className="muted sml" style={{ margin: 0 }}>Henüz kontrol yapılmadı.</p> : <div className="scroll"><table className="t"><thead><tr><th>Tarih</th><th>Model</th><th>Girilen</th><th>Sonuç</th><th>Karar</th><th>Cetvel</th></tr></thead><tbody>
-      {checks.map(c => <tr key={c.id}><td className="sml" style={{ whiteSpace: 'nowrap' }}>{new Date(c.checked_at).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' })}</td><td><b>{c.model}</b></td><td className="mono">{c.user_code ? dotted(c.user_code) : '—'}</td>
+    <div className="card" style={{ marginBottom: 16 }}><h2><span>GTİP kontrol kayıtları</span><span className="sml muted" style={{ fontWeight: 400 }}>Bir kayda tıklayınca tüm ayrıntılarıyla açılır</span></h2>{!checks.length ? <p className="muted sml" style={{ margin: 0 }}>Henüz kontrol yapılmadı.</p> : <div className="scroll"><table className="t"><thead><tr><th>Tarih</th><th>Model</th><th>Girilen</th><th>Sonuç</th><th>Karar</th><th>Cetvel</th><th></th></tr></thead><tbody>
+      {checks.map(c => <tr key={c.id}><td className="sml" style={{ whiteSpace: 'nowrap' }}><Link className="rowlink" href={`/gumruk/kontrol/${c.id}`}>{new Date(c.checked_at).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' })}</Link></td><td><Link className="rowlink" href={`/gumruk/kontrol/${c.id}`}><b>{c.model === 'SERBEST SORGU' ? (c.input?.name || 'Serbest sorgu') : c.model}</b></Link>{c.model === 'SERBEST SORGU' && <div className="sml muted">Serbest sorgu</div>}</td><td className="mono">{c.user_code ? dotted(c.user_code) : '—'}</td>
         <td><span className={`pill ${RES[c.result]?.[0] ?? 'n'}`}>{RES[c.result]?.[1] ?? c.result}</span>{c.suggested_code && c.suggested_code !== c.user_code ? <div className="sml mono">Öneri: {dotted(c.suggested_code)}</div> : null}</td>
         <td>{c.decision ? <><span className={`pill ${c.decision === 'onaylandi' ? 'ok' : 'w'}`}>{c.decision === 'onaylandi' ? 'Onaylandı' : 'Kendi kodu'}</span><div className="sml mono">{dotted(c.decision_code)}</div>{c.decision_note && <div className="sml muted">{c.decision_note}</div>}</> : <span className="pill n">Karar yok</span>}</td>
-        <td className="sml">{c.vname ?? '—'}</td></tr>)}
+        <td className="sml">{c.vname ?? '—'}</td><td><Link className="btn sm" href={`/gumruk/kontrol/${c.id}`}>Aç</Link></td></tr>)}
     </tbody></table></div>}</div>
   </>);
   return (<>

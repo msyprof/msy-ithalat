@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useRef, useState, useTransition } from 'react';
-import { runGtipCheck, decideGtipAction } from '@/app/(app)/gumruk/actions';
+import { startGtipJob, decideGtipAction } from '@/app/(app)/gumruk/actions';
+import { waitJob } from '@/lib/job-client';
 import type { GtipCheck } from '@/lib/gtip';
 
 const dotted = (c: string | null | undefined) => { const d = String(c ?? '').replace(/\D/g, ''); return d.length === 12 ? d.replace(/^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})$/, '$1.$2.$3.$4.$5') : d; };
@@ -17,17 +18,22 @@ export default function GtipPanel({ model, name, brand: b0 = '', specs: s0 = '',
   const [brand, setBrand] = useState(b0); const [specs, setSpecs] = useState(s0);
   const [check, setCheck] = useState<GtipCheck | null>(null); const [err, setErr] = useState(''); const [ok, setOk] = useState('');
   const [own, setOwn] = useState(''); const [note, setNote] = useState(''); const [mode, setMode] = useState<'' | 'own' | 'keep'>('');
-  const [pending, start] = useTransition();
+  const [pending, start] = useTransition(); const [sec, setSec] = useState(0);
   const ran = useRef(false);
   const run = (code = userCode) => start(async () => {
     setErr(''); setOk('');
-    const r = await runGtipCheck({ model, name, brand, specs, userCode: code, saveSpecs: !free, free });
-    if (r.error) setErr(r.error); else if (r.check) { setCheck(r.check); setMode(''); onResult?.(r.check); }
+    setSec(0);
+    let s: Awaited<ReturnType<typeof startGtipJob>>;
+    try { s = await startGtipJob({ model, name, brand, specs, userCode: code, saveSpecs: !free, free }); } catch { setErr('Bağlantı kesildi. Lütfen tekrar deneyin.'); return; }
+    if (s.error || !s.jobId) { setErr(s.error || 'İşlem başlatılamadı.'); return; }
+    const r = await waitJob<GtipCheck>(s.jobId, setSec);
+    if (r.error) setErr(r.error); else if (r.result) { setCheck(r.result); setMode(''); onResult?.(r.result); }
   });
   useEffect(() => { if (auto && !ran.current && (free || model.trim()) && name.trim()) { ran.current = true; run(); } }); // eslint-disable-line react-hooks/exhaustive-deps
   const decide = (decision: 'onaylandi' | 'kendi_kodu', code: string) => start(async () => {
     setErr('');
-    const r = await decideGtipAction(check!.id, decision, code, note);
+    let r: Awaited<ReturnType<typeof decideGtipAction>>;
+    try { r = await decideGtipAction(check!.id, decision, code, note); } catch { setErr('Sunucu zamanında cevap vermedi veya bağlantı kesildi. Lütfen tekrar deneyin.'); return; }
     if (r.error) setErr(r.error); else { setOk(r.ok ?? ''); setCheck({ ...check!, decision, decision_code: code.replace(/\D/g, '') }); onApproved?.(r.code ?? dotted(code)); }
   });
   const c = check;
@@ -39,7 +45,7 @@ export default function GtipPanel({ model, name, brand: b0 = '', specs: s0 = '',
       <div className="full"><label htmlFor={`gs-${model}`}>Teknik özellikler</label><textarea id={`gs-${model}`} className="fi" rows={2} value={specs} onChange={e => setSpecs(e.target.value)} placeholder="ör. 52 cc benzinli iki zamanlı motor, 1,4 kW, sırt tipi, misina + bıçak" /></div>
     </div>
     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
-      <button type="button" className="btn k" disabled={pending} onClick={() => run()}>{pending ? 'Kontrol ediliyor…' : c ? 'Yeniden kontrol et' : 'GTİP kontrol et'}</button>
+      <button type="button" className="btn k" disabled={pending} onClick={() => run()}>{pending ? `Kontrol ediliyor… ${sec ? sec + ' sn' : ''}` : c ? 'Yeniden kontrol et' : 'GTİP kontrol et'}</button>
       <span className="sml muted" style={{ alignSelf: 'center' }}>Yapay zekâya yalnızca ürün adı, marka, model ve teknik özellikler gider.</span>
     </div>
     {err && <div className="amsg e" role="alert">{err}</div>}

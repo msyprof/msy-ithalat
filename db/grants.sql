@@ -19,3 +19,4 @@ grant select, insert, update, delete on msy.tariff_versions, msy.tariff_lines, m
 grant select, insert, update on msy.gtip_checks to msy_app;    -- GTİP kontrol kayıtları silinmez
 grant select, insert, update, delete on msy.duty_sets, msy.duty_rates to msy_app;
 grant select, insert on msy.gtip_obligations to msy_app;
+grant select, insert, update, delete on msy.ai_jobs to msy_app;

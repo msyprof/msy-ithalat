@@ -1,4 +1,4 @@
-import 'server-only';
+// Not: Bu dosya Netlify arka plan fonksiyonunda (netlify/functions/ai-job-background) da kullanıldığı için 'server-only' işaretlenmedi; yalnızca sunucuda içe aktarılır.
 // Belgeleri yapay zekâ ile okuyup yapılandırılmış veriye çevirir.
 // Sağlayıcı: Anthropic Claude API (canlı) veya "mock" (yalnızca test: belgenin içine gömülü örnek veriyi okur).
 import readXlsxFile from 'read-excel-file/node';

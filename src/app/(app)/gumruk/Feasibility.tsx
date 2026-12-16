@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { feasibilityData } from './actions';
+import { feasibilityData, saveFeas } from './actions';
 import { parseNum } from '@/lib/num';
 
 // Kullanılabilir hacim/ağırlık: istif boşlukları düşülmüş yaklaşık değerler (tedarikçi yükleme planıyla teyit edilmeli)
@@ -16,12 +16,15 @@ const f0 = (x: number) => Math.round(x).toLocaleString('tr-TR');
 type Data = Awaited<ReturnType<typeof feasibilityData>>;
 
 /** 1 konteyner geliş maliyeti fizibilitesi. KDV indirilir / indirilemez iki senaryo. */
-export default function Feasibility({ code }: { code: string }) {
-  const [ct, setCt] = useState<CK>('40HC');
-  const [v, setV] = useState<Record<string, string>>({ price: '', upc: '', ckg: '', dim: '', fr: '', ins: '3', bank: '70', fx: '', gv: '', igv: '' });
+export default function Feasibility({ code, checkId, initial }: { code: string; checkId?: string; initial?: Record<string, string> | null }) {
+  const [ct, setCt] = useState<CK>((initial?.ct as CK) in CT ? (initial!.ct as CK) : '40HC');
+  const [v, setV] = useState<Record<string, string>>({ price: '', upc: '', ckg: '', dim: '', fr: '', ins: '3', bank: '70', fx: '', gv: '', igv: '', ...(initial ?? {}) });
+  const [saved, setSaved] = useState('');
+  // Girilen değerler sorgu kaydına otomatik kaydedilir (1,5 sn sonra)
+  useEffect(() => { if (!checkId) return; const t = setTimeout(() => { saveFeas(checkId, { ...v, ct }).catch(() => null).then(() => setSaved(new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }))); }, 1500); return () => clearTimeout(t); }, [v, ct, checkId]);
   const [data, setData] = useState<Data | null>(null); const [loading, setLoading] = useState(false);
-  useEffect(() => { let on = true; setLoading(true); feasibilityData(code, ct).then(d => { if (!on) return; setData(d); setLoading(false);
-    setV(o => ({ ...o, gv: d.duty.gv?.pct != null ? String(d.duty.gv.pct).replace('.', ',') : o.gv, igv: d.duty.igv?.pct != null ? String(d.duty.igv.pct).replace('.', ',') : (d.duty.igvSet ? '0' : o.igv),
+  useEffect(() => { let on = true; setLoading(true); feasibilityData(code, ct).catch(() => null).then(d => { if (!d) { if (on) setLoading(false); return; } if (!on) return; setData(d); setLoading(false);
+    setV(o => ({ ...o, gv: o.gv || (d.duty.gv?.pct != null ? String(d.duty.gv.pct).replace('.', ',') : ''), igv: o.igv || (d.duty.igv?.pct != null ? String(d.duty.igv.pct).replace('.', ',') : (d.duty.igvSet ? '0' : '')),
       ...Object.fromEntries(COSTS.map(([k]) => [k, o[k] || (d.costs.avg[k] ? f0(d.costs.avg[k]) : '')])) })); });
     return () => { on = false; }; }, [code, ct]);
   const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement>) => setV({ ...v, [k]: e.target.value });
@@ -56,6 +59,7 @@ export default function Feasibility({ code }: { code: string }) {
       {inp('gv', 'Gümrük vergisi (%)')}{inp('igv', 'İlave gümrük vergisi (%)')}
     </div>
     {loading && <p className="sml muted">Resmî oranlar getiriliyor…</p>}
+    {checkId && saved && <p className="sml muted" style={{ margin: '4px 0 0' }}>Değerler bu sorgu kaydına kaydedildi ({saved}). Kayıtlardan açtığınızda aynen gelir.</p>}
     {data && !data.duty.gvSet && <div className="amsg e">Gümrük vergisi tablosu yüklenmedi. Bu sayfanın üstündeki “Vergi oranı tabloları” bölümünden yükleyin; o zamana kadar oranı elle yazabilirsiniz.</div>}
     {data?.duty.gv?.pct === null && <div className="amsg e">Bu GTİP için oran bileşik (ör. “{data.duty.gv.text}”). Yüzde olarak hesaplanamaz; müşavirle teyit edip yazın.</div>}
     {!ready ? <p className="sml" style={{ color: 'var(--rk)' }}>Hesap için birim fiyat, koli içi adet ve koli ölçüsünü girin{!fx ? '; TL masraflar için kuru da yazın' : ''}.</p> : <>
