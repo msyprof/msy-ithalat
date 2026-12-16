@@ -13,6 +13,7 @@ const base = process.env.SUPABASE_URL?.trim().replace(/\/$/, '');
 const key = process.env.SUPABASE_SECRET_KEY?.trim();
 const bucket = process.env.STORAGE_BUCKET || 'belgeler';
 if (!url || !base || !key) { console.error('DATABASE_URL, SUPABASE_URL ve SUPABASE_SECRET_KEY gerekli.'); process.exit(1); }
+if (key.startsWith('sb_publishable_')) { console.error('SUPABASE_SECRET_KEY yerine yayınlanabilir (publishable) anahtar girilmiş. Supabase > Project Settings > API Keys > "Gizli anahtarlar" bölümündeki sb_secret_ ile başlayan anahtar gerekli.'); process.exit(1); }
 const headers = key.startsWith('sb_') ? { apikey: key } : { apikey: key, Authorization: `Bearer ${key}` };
 
 const out = process.argv[2] || 'belge-yedegi';
