@@ -13,7 +13,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const mods = MODULES.filter(m => can(me.role, m.perm));
   const initials = me.fullName.split(/\s+/).map(s => s[0]).slice(0, 2).join('').toLocaleUpperCase('tr');
   return (<div className="app">
-    <aside className="side"><div className="brand"><b>MSY</b>İthalat</div><SideNav mods={mods} /></aside>
+    <aside className="side"><div className="side-logo"><img src="/msy-logo.png" alt="MSY Professional" width={900} height={271} /><span>İthalat Yönetimi</span></div><SideNav mods={mods} /></aside>
     <main>
       <div className="top">
         {aiProvider() === 'mock' ? <span className="pill w">Test modu · yapay zekâ yalnızca örnek belgeleri okur</span> : <span />}

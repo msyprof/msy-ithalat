@@ -18,7 +18,7 @@ export default async function Page({ params }: { params: Promise<{ no: string }>
   return (<div style={{ maxWidth: 900, margin: '0 auto', padding: 28, background: '#fff', minHeight: '100vh' }}>
     <div className="noprint" style={{ marginBottom: 16 }}><PrintButton /></div>
     <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '3px solid #d0101a', paddingBottom: 10, marginBottom: 16 }}>
-      <div><b style={{ background: '#d0101a', color: '#fff', padding: '2px 7px' }}>MSY</b> <b>PROFESSIONAL</b><div className="sml muted">İthalat dosya raporu</div></div>
+      <div><div className="logo-print"><img src="/msy-logo.png" alt="MSY Professional" width={900} height={271} /></div><div className="sml muted" style={{ marginTop: 6 }}>İthalat dosya raporu</div></div>
       <div style={{ textAlign: 'right' }}><h1 style={{ fontSize: 24 }}>{no}</h1><div className="sml">{fmtDate(new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul' }).format(new Date()))}</div></div></div>
     <dl className="kv"><dt>Konu</dt><dd>{f.title}</dd><dt>Tedarikçi</dt><dd>{f.supplier_name}</dd><dt>Durum</dt><dd>{STATUS[f.status]} · Gümrük: {CUSTOMS[f.customs_stage]}</dd>
       <dt>Proforma</dt><dd>{f.pi_no ?? '—'} · {fmtDate(f.pi_date)}</dd><dt>Sevkiyat</dt><dd>{f.container_type ?? '—'} {f.container_no ?? ''} · {f.pol ?? '?'} → {f.pod ?? '?'} · ETD {fmtDate(f.etd)} · ETA {fmtDate(f.eta)}</dd>

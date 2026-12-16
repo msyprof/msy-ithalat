@@ -98,3 +98,9 @@ textarea.fi{min-height:80px;width:100%}
 @media(max-width:1100px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.form-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:700px){.form-grid{grid-template-columns:minmax(0,1fr)}.stp{grid-template-columns:repeat(4,minmax(0,1fr))}.kv{grid-template-columns:120px minmax(0,1fr)}}
 @media print{.side,.top,.noprint{display:none!important}.app{display:block}.view{padding:0}.card{border:0;padding:0}body{background:#fff}}
+
+/* Logo */
+.logo-auth{display:block;width:min(300px,70%);height:auto}
+.side-logo{padding:2px 16px 18px}.side-logo img{display:block;width:100%;max-width:200px;height:auto}.side-logo span{display:block;margin-top:6px;font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:#8c9198}
+.logo-print{display:inline-block;background:#0f1012;padding:8px 14px;border-radius:6px;-webkit-print-color-adjust:exact;print-color-adjust:exact}.logo-print img{display:block;width:190px;height:auto}
+@media(max-width:900px){.side-logo{padding:0 16px 10px}.side-logo img{max-width:150px}}
