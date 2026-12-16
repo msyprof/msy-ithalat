@@ -45,6 +45,6 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
       {hist.length > 0 && <div className="ghist"><b>Geçmiş kayıtlar (karşılaştırma için):</b> {hist.map(h => `${dotted(h.code)} — ${h.source}${h.checked ? '' : ' (kontrol edilmemiş)'}`).join(' · ')}</div>}
       <p className="sml muted" style={{ marginBottom: 0 }}>Karar: {c.decision ? `${c.decision === 'onaylandi' ? 'Onaylandı' : 'Kullanıcı kendi kodunda kaldı'} · ${dotted(c.decision_code)} · ${new Date(c.decided_at).toLocaleString('tr-TR')} · ${c.dname ?? ''}${c.decision_note ? ` · Gerekçe: ${c.decision_note}` : ''}` : free ? 'Serbest sorgu (ürüne kaydedilmez)' : 'Karar verilmedi'}</p>
     </div>
-    {code && <div className="card" style={{ marginBottom: 16 }}><Feasibility code={code} checkId={c.id} initial={c.feas ?? null} /><Obligations code={code} name={inp.name ?? ''} specs={inp.specs ?? ''} /></div>}
+    {code && <div className="card" style={{ marginBottom: 16 }}><Feasibility code={code} checkId={c.id} initial={c.feas ?? null} model={free ? (inp.model ?? '') : c.model} /><Obligations code={code} name={inp.name ?? ''} specs={inp.specs ?? ''} /></div>}
   </>);
 }

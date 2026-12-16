@@ -16,7 +16,7 @@ export default function ProductForm({ p = {}, suppliers }: { p?: Record<string, 
       {f('description', 'Açıklama', { req: true, full: true })}
       {f('brand', 'Marka')}
       <div className="full"><label htmlFor="specs">Teknik özellikler (GTİP kontrolü için)</label><textarea id="specs" name="specs" className="fi" rows={2} defaultValue={String(p.specs ?? '')} placeholder="ör. 52 cc benzinli iki zamanlı motor, 1,4 kW, sırt tipi" /></div>
-      {f('unit_weight_kg', 'Birim brüt ağırlık (kg) · ör. 6,5')}{f('units_per_carton', 'Koli içi adet', { type: 'number', step: '1' })}
+      {f('unit_weight_kg', 'Birim brüt ağırlık (kg) · ör. 6,5')}{f('units_per_carton', 'Koli içi adet', { type: 'number', step: '1' })}{f('carton_kg', 'Koli brüt ağırlık (kg) · ör. 27,5')}{f('carton_dims', 'Koli ölçüsü (cm) · ör. 105×36×40')}
       <fieldset className="full" style={{ border: '1px solid var(--ln)', borderRadius: 6, padding: '10px 14px' }}><legend style={{ padding: '0 6px', fontWeight: 600 }}>Zorunlu direktifler (uygunluk beyanında bulunması gerekenler)</legend>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(260px,1fr))', gap: '6px 14px' }}>{COMMON_DIRECTIVES.map(d => <label key={d.key} style={{ display: 'flex', gap: 8, alignItems: 'center', fontWeight: 400 }}><input type="checkbox" name="dir" value={d.key} defaultChecked={has(d.key)} />{d.label}</label>)}</div>
         <label htmlFor="dir_other" style={{ marginTop: 10 }}>Diğer (virgülle ayırın)</label><input id="dir_other" name="dir_other" className="fi" defaultValue={other} placeholder="ör. 2009/125/EC" />

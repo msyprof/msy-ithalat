@@ -47,7 +47,7 @@ export default function FreeGtip({ prefill }: { prefill?: { name: string; model:
     </div>
     {run && <div style={{ background: 'var(--bg)', borderRadius: 8, padding: '4px 12px 14px', marginTop: 10 }}>
       <GtipPanel key={run.k} free auto model={run.model.trim()} name={run.name.trim()} brand={run.brand} specs={run.specs} userCode={run.code.replace(/\D/g, '')} onResult={onResult} />
-      {code ? <><Feasibility key={'f' + code + checkId} code={code} checkId={checkId} /><Obligations key={'o' + code} code={code} name={run.name} specs={run.specs} /></>
+      {code ? <><Feasibility key={'f' + code + checkId} code={code} checkId={checkId} model={run.model} /><Obligations key={'o' + code} code={code} name={run.name} specs={run.specs} /></>
         : <p className="sml muted" style={{ marginTop: 10 }}>GTİP belirlenince maliyet fizibilitesi ve yükümlülükler burada açılır.</p>}
     </div>}
   </div>);

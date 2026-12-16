@@ -8,7 +8,7 @@ export async function saveProduct(_: AState, fd: FormData): Promise<AState> {
   const c = await ctx('urun');
   const id = s(fd, 'id', 40);
   const v = { supplier_id: opt(s(fd, 'supplier_id', 40)), model: s(fd, 'model', 80).toUpperCase(), description: s(fd, 'description', 300),
-    gtip: opt(s(fd, 'gtip', 20)), unit_weight_kg: sn(fd, 'unit_weight_kg'), units_per_carton: sn(fd, 'units_per_carton'), notes: opt(s(fd, 'notes', 2000)), brand: opt(s(fd, 'brand', 80)), specs: opt(s(fd, 'specs', 1500)),
+    gtip: opt(s(fd, 'gtip', 20)), unit_weight_kg: sn(fd, 'unit_weight_kg'), units_per_carton: sn(fd, 'units_per_carton'), notes: opt(s(fd, 'notes', 2000)), brand: opt(s(fd, 'brand', 80)), carton_kg: sn(fd, 'carton_kg'), carton_dims: opt(s(fd, 'carton_dims', 40)), specs: opt(s(fd, 'specs', 1500)),
     required_directives: [...new Set([...fd.getAll('dir').map(String), ...s(fd, 'dir_other', 500).split(/[,;\n]/)].map(x => x.trim()).filter(Boolean))].slice(0, 20) };
   if (!v.model || !v.description) return { error: 'Model ve açıklama gerekli.' };
   if (v.gtip && !/^[\d.\s]{4,20}$/.test(v.gtip)) return { error: 'GTİP yalnızca rakam ve nokta içermeli (ör. 8467.21.10.00.00).' };

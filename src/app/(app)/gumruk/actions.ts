@@ -38,11 +38,11 @@ export async function resolveAlert(fd: FormData) {
   revalidatePath('/gumruk');
 }
 
-import { dutyFor, costDefaults, obligationsFor, recognizeImage } from '@/lib/feasibility';
-export async function feasibilityData(code: string, container: string) {
+import { dutyFor, costDefaults, obligationsFor, recognizeImage, tcmbUsd, productDefaults } from '@/lib/feasibility';
+export async function feasibilityData(code: string, container: string, model = '') {
   await ctx('gumruk');
-  const [duty, costs] = await Promise.all([dutyFor(code), costDefaults(container)]);
-  return { duty, costs };
+  const [duty, costs, fx, product] = await Promise.all([dutyFor(code), costDefaults(container), tcmbUsd(), productDefaults(model)]);
+  return { duty, costs, fx, product };
 }
 export async function researchObligations(code: string, name: string, specs: string, fresh = false) {
   const c = await ctx('gumruk');

@@ -16,16 +16,30 @@ const f0 = (x: number) => Math.round(x).toLocaleString('tr-TR');
 type Data = Awaited<ReturnType<typeof feasibilityData>>;
 
 /** 1 konteyner geliş maliyeti fizibilitesi. KDV indirilir / indirilemez iki senaryo. */
-export default function Feasibility({ code, checkId, initial }: { code: string; checkId?: string; initial?: Record<string, string> | null }) {
+export default function Feasibility({ code, checkId, initial, model = '' }: { code: string; checkId?: string; initial?: Record<string, string> | null; model?: string }) {
   const [ct, setCt] = useState<CK>((initial?.ct as CK) in CT ? (initial!.ct as CK) : '40HC');
-  const [v, setV] = useState<Record<string, string>>({ price: '', upc: '', ckg: '', dim: '', fr: '', ins: '3', bank: '70', fx: '', gv: '', igv: '', ...(initial ?? {}) });
+  const [v, setV] = useState<Record<string, string>>({ price: '', upc: '', ckg: '', dim: '', fr: '', ins: '3', bank: '', fx: '', gv: '', igv: '', ...(initial ?? {}) });
   const [saved, setSaved] = useState('');
   // Girilen değerler sorgu kaydına otomatik kaydedilir (1,5 sn sonra)
   useEffect(() => { if (!checkId) return; const t = setTimeout(() => { saveFeas(checkId, { ...v, ct }).catch(() => null).then(() => setSaved(new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }))); }, 1500); return () => clearTimeout(t); }, [v, ct, checkId]);
   const [data, setData] = useState<Data | null>(null); const [loading, setLoading] = useState(false);
-  useEffect(() => { let on = true; setLoading(true); feasibilityData(code, ct).catch(() => null).then(d => { if (!d) { if (on) setLoading(false); return; } if (!on) return; setData(d); setLoading(false);
-    setV(o => ({ ...o, gv: o.gv || (d.duty.gv?.pct != null ? String(d.duty.gv.pct).replace('.', ',') : ''), igv: o.igv || (d.duty.igv?.pct != null ? String(d.duty.igv.pct).replace('.', ',') : (d.duty.igvSet ? '0' : '')),
-      ...Object.fromEntries(COSTS.map(([k]) => [k, o[k] || (d.costs.avg[k] ? f0(d.costs.avg[k]) : '')])) })); });
+  const [hints, setHints] = useState<string[]>([]);
+  useEffect(() => { let on = true; setLoading(true); feasibilityData(code, ct, model).catch(() => null).then(d => { if (!on) return; setLoading(false); if (!d) return; setData(d);
+    const num = (x: number | null | undefined, dec = 2) => x == null ? '' : x.toLocaleString('tr-TR', { maximumFractionDigits: dec });
+    const p = d.product, h: string[] = [];
+    if (p?.price != null) h.push(`Birim fiyat: ${p.model} için son ithalat (${p.priceFrom})`);
+    if (p?.upc || p?.ckg || p?.dims) h.push(`Koli bilgileri: ${p.model} ürün kartı${p.ckgEstimated ? ' (koli ağırlığı = birim ağırlık × koli içi adet, tahmini)' : ''}`);
+    if (model && !p) h.push(`“${model}” ürünlerde kayıtlı değil; fiyat ve koli bilgilerini elle girin (ürünü kaydederseniz sonraki sorgularda otomatik gelir).`);
+    if (d.fx) h.push(`Kur: TCMB döviz satış ${d.fx.date}`);
+    if (d.costs.files) h.push(`Navlun ve masraflar: ${d.costs.files} geçmiş dosyanın ortalaması${d.costs.sameType ? ' (aynı konteyner tipi)' : ''}`);
+    else h.push('Navlun ve masraflar: henüz geçmiş masraf kaydı yok (dosyaların Maliyet sekmesine girdikçe otomatik dolacak); şimdilik tekliflerinizi yazın.');
+    setHints(h);
+    setV(o => ({ ...o,
+      price: o.price || num(p?.price), upc: o.upc || (p?.upc ? String(p.upc) : ''), ckg: o.ckg || num(p?.ckg, 1), dim: o.dim || (p?.dims ?? ''),
+      fx: o.fx || num(d.fx?.rate, 4), fr: o.fr || num(d.costs.avgUsd?.navlun, 0), bank: o.bank || num(d.costs.avgUsd?.banka, 0) || '70',
+      gv: o.gv || (d.duty.gv?.pct != null ? String(d.duty.gv.pct).replace('.', ',') : ''), igv: o.igv || (d.duty.igv?.pct != null ? String(d.duty.igv.pct).replace('.', ',') : (d.duty.igvSet ? '0' : '')),
+      ...Object.fromEntries(COSTS.map(([k]) => [k, o[k] || (d.costs.avg[k] ? f0(d.costs.avg[k]) : '')])) }));
+  });
     return () => { on = false; }; }, [code, ct]);
   const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement>) => setV({ ...v, [k]: e.target.value });
   const inp = (k: string, l: string, ph = '') => <div><label htmlFor={`fz-${k}`}>{l}</label><input id={`fz-${k}`} className="fi" inputMode="decimal" value={v[k] ?? ''} placeholder={ph} onChange={set(k)} /></div>;
@@ -48,7 +62,6 @@ export default function Feasibility({ code, checkId, initial }: { code: string; 
 
   return (<div className="feas">
     <h3 style={{ fontSize: 15.5, margin: '14px 0 4px' }}>1 konteyner maliyet fizibilitesi · <span className="mono">{code.replace(/^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})$/, '$1.$2.$3.$4.$5')}</span> · Çin menşei</h3>
-    {data?.costs.files ? <p className="sml muted" style={{ marginTop: 0 }}>TL masraflar, {data.costs.files} geçmiş ithalat dosyanızdaki gerçekleşen tutarların ortalamasıyla dolduruldu{data.costs.sameType ? ' (aynı konteyner tipi)' : ''}. İsterseniz değiştirin.</p> : <p className="sml muted" style={{ marginTop: 0 }}>Masrafları kendi tekliflerinize göre yazın. Dosyaların Maliyet sekmesine gerçek masraf girdikçe burası otomatik dolacak.</p>}
     <div className="form-grid feas-in">
       {inp('price', 'Birim fiyat (USD, FOB) *')}{inp('upc', 'Koli içi adet *')}{inp('ckg', 'Koli brüt ağırlık (kg)')}
       <div><label htmlFor="fz-dim">Koli ölçüsü (cm) E×B×Y *</label><input id="fz-dim" className="fi" value={v.dim} placeholder="ör. 105×36×40" onChange={set('dim')} /></div>
@@ -58,7 +71,8 @@ export default function Feasibility({ code, checkId, initial }: { code: string; 
       {COSTS.map(([k, l]) => <div key={k}>{inp(k, l)}</div>)}
       {inp('gv', 'Gümrük vergisi (%)')}{inp('igv', 'İlave gümrük vergisi (%)')}
     </div>
-    {loading && <p className="sml muted">Resmî oranlar getiriliyor…</p>}
+    {loading && <p className="sml muted">Resmî oranlar ve kayıtlı bilgiler getiriliyor…</p>}
+    {hints.length > 0 && <ul className="sml muted" style={{ margin: '6px 0 0', paddingLeft: 18 }}>{hints.map(x => <li key={x}>Otomatik dolduruldu — {x}</li>)}</ul>}
     {checkId && saved && <p className="sml muted" style={{ margin: '4px 0 0' }}>Değerler bu sorgu kaydına kaydedildi ({saved}). Kayıtlardan açtığınızda aynen gelir.</p>}
     {data && !data.duty.gvSet && <div className="amsg e">Gümrük vergisi tablosu yüklenmedi. Bu sayfanın üstündeki “Vergi oranı tabloları” bölümünden yükleyin; o zamana kadar oranı elle yazabilirsiniz.</div>}
     {data?.duty.gv?.pct === null && <div className="amsg e">Bu GTİP için oran bileşik (ör. “{data.duty.gv.text}”). Yüzde olarak hesaplanamaz; müşavirle teyit edip yazın.</div>}

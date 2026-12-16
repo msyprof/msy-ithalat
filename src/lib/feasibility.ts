@@ -20,6 +20,32 @@ export async function dutyFor(code: string) {
   return out;
 }
 
+/** Merkez Bankası günlük USD döviz satış kuru (gün içinde bellekte saklanır). Ulaşılamazsa null. */
+let fxCache: { day: string; rate: number; date: string } | null = null;
+export async function tcmbUsd(): Promise<{ rate: number; date: string } | null> {
+  const day = new Date().toISOString().slice(0, 10);
+  if (fxCache?.day === day) return { rate: fxCache.rate, date: fxCache.date };
+  try {
+    const r = await fetch('https://www.tcmb.gov.tr/kurlar/today.xml', { signal: AbortSignal.timeout(4000) });
+    if (!r.ok) return null;
+    const x = await r.text();
+    const m = x.match(/CurrencyCode="USD"[\s\S]*?<ForexSelling>([\d.]+)<\/ForexSelling>/); const d = x.match(/Tarih="([\d.]+)"/);
+    if (!m) return null;
+    fxCache = { day, rate: Number(m[1]), date: d?.[1] ?? day }; return { rate: fxCache.rate, date: fxCache.date };
+  } catch { return null; }
+}
+
+/** Ürün sistemde kayıtlıysa: son ithalat birim fiyatı, koli içi adet, koli ağırlığı ve ölçüsü. */
+export async function productDefaults(model: string) {
+  const m = String(model ?? '').trim(); if (!m) return null;
+  const [p] = await sql`select model, units_per_carton, unit_weight_kg, carton_kg, carton_dims from products where lower(model) = lower(${m}) or lower(regexp_replace(model, '^MSY[-\s]*', '', 'i')) = lower(regexp_replace(${m}, '^MSY[-\s]*', '', 'i')) limit 1`;
+  if (!p) return null;
+  const [last] = await sql`select i.unit_price, f.file_no from import_items i join import_files f on f.id = i.file_id where lower(i.model) = lower(${p.model}) order by f.pi_date desc nulls last, f.created_at desc limit 1`;
+  const upc = p.units_per_carton ? Number(p.units_per_carton) : null;
+  const ckg = p.carton_kg ? Number(p.carton_kg) : upc && p.unit_weight_kg ? Math.round(upc * Number(p.unit_weight_kg) * 10) / 10 : null;
+  return { model: p.model as string, price: last ? Number(last.unit_price) : null, priceFrom: last?.file_no ?? null, upc, ckg, ckgEstimated: !p.carton_kg && ckg != null, dims: (p.carton_dims as string) || null };
+}
+
 /** Geçmiş ithalat dosyalarındaki gerçekleşen masrafların konteyner başına ortalaması (TL). Aynı konteyner tipi varsa yalnız onlar. */
 export async function costDefaults(container: string) {
   const rows = await sql`select f.container_type, c.fx_rate, c.lines from import_costs c join import_files f on f.id = c.file_id where jsonb_array_length(c.lines) > 0`;
@@ -37,10 +63,24 @@ export async function costDefaults(container: string) {
   }
   const avg: Record<string, number> = {};
   for (const k in sum) avg[k] = Math.round(sum[k] / use.length);
-  return { avg, files: use.length, sameType: same.length > 0 };
+  // Navlun, sigorta ve banka genelde USD girilir: USD ortalaması ayrıca
+  const usd: Record<string, number> = {}; const cnt: Record<string, number> = {};
+  for (const r of use) for (const l of r.lines as { cat: string; amount: number; cur: string }[]) if (l.cur === 'USD') { usd[l.cat] = (usd[l.cat] ?? 0) + l.amount; cnt[l.cat] = (cnt[l.cat] ?? 0) + 1; }
+  const avgUsd: Record<string, number> = {}; for (const k in usd) avgUsd[k] = Math.round(usd[k] / cnt[k]);
+  return { avg, avgUsd, files: use.length, sameType: same.length > 0 };
 }
 
 export type Obligation = { title: string; status: 'zorunlu' | 'kontrol' | 'yok'; detail: string; source: string; url?: string };
+/** Metindeki {"items": [...]} JSON'unu bulur: kod blokları, ön yazı ve boşluklu biçimleri tolere eder. */
+function findItemsJson(text: string): { items?: Obligation[]; summary?: string } | null {
+  const t = text.replace(/```(?:json)?/gi, '');
+  const end = t.lastIndexOf('}'); if (end < 0) return null;
+  for (let i = t.lastIndexOf('{', end); i >= 0; i = t.lastIndexOf('{', i - 1)) {
+    try { const j = JSON.parse(t.slice(i, end + 1)); if (j && Array.isArray(j.items)) return j; } catch { /* sonraki aday */ }
+    if (i === 0) break;
+  }
+  return null;
+}
 const OB_SYSTEM = 'Türkiye ithalat mevzuatı araştırma asistanısın. Yalnızca resmî kaynaklara (Resmî Gazete, Ticaret Bakanlığı, TSE, mevzuat.gov.tr, ilgili bakanlıklar) dayan. Emin olmadığın şeyi "kontrol" olarak işaretle, uydurma. Cevabın sonunda yalnızca istenen JSON olsun. Metinler Türkçe ve kısa.';
 
 /** GTİP için ithalatta aranan belge ve denetimler (TAREKS/TSE, CE, ölçüm raporları, damping, gözetim...). Resmî sitelerde web araması yapar; 30 gün saklar. */
@@ -63,9 +103,14 @@ export async function obligationsFor(code: string, name: string, specs: string, 
     catch (e) { const m = (e as Error).message; throw new Error(/web_search|tool/i.test(m) ? 'Yapay zekâ hesabında web araması kapalı. Anthropic Console > Settings > Privacy bölümünden “Web search” açılmalı.' : m); }
     model = r.model;
     for (const b of r.content) for (const c of ((b.citations as { url?: string; title?: string }[]) ?? [])) if (c.url && !sources.some(s => s.url === c.url)) sources.push({ url: c.url, title: String(c.title ?? c.url).slice(0, 200) });
-    const t = r.text.replace(/```(?:json)?/gi, ''); const a = t.lastIndexOf('{"items"') >= 0 ? t.lastIndexOf('{"items"') : t.indexOf('{'), b2 = t.lastIndexOf('}');
-    let j: { items?: Obligation[]; summary?: string } = {};
-    try { j = JSON.parse(t.slice(a, b2 + 1)); } catch { throw new Error('Araştırma sonucu okunamadı. Tekrar deneyin.'); }
+    let j = findItemsJson(r.text);
+    if (!j) {
+      // Araştırma metnini ikinci, kısa bir çağrıyla JSON'a çevir (web araması yapılmaz)
+      console.error('yukumluluk-json', r.text.slice(-400));
+      const fix = await callClaude([{ type: 'text', text: `Aşağıdaki araştırma notlarını YALNIZCA şu JSON biçimine çevir, başka hiçbir şey yazma: {"items":[{"title":string,"status":"zorunlu"|"kontrol"|"yok","detail":string,"source":string,"url":string}],"summary":string}\n\nNotlar:\n${r.text.slice(-12000)}` }], OB_SYSTEM, 3000);
+      j = findItemsJson(fix.text);
+      if (!j) throw new Error('Araştırma sonucu okunamadı. “Yeniden araştır” ile tekrar deneyin.');
+    }
     items = (j.items ?? []).slice(0, 15).map(x => ({ title: String(x.title ?? '').slice(0, 160), status: (['zorunlu', 'kontrol', 'yok'].includes(x.status) ? x.status : 'kontrol') as Obligation['status'], detail: String(x.detail ?? '').slice(0, 600), source: String(x.source ?? '').slice(0, 300), url: /^https:\/\/([a-z0-9-]+\.)*(gov\.tr|tse\.org\.tr)\//i.test(String(x.url ?? '')) ? String(x.url) : undefined }));
     summary = String(j.summary ?? '').slice(0, 800);
   }
