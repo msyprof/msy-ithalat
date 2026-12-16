@@ -7,8 +7,8 @@ import { nextFileNo, syncPlan, loadFile } from '@/lib/files';
 import { STATUS, CUSTOMS, missingFor, num } from '@/lib/domain';
 import type { AState } from '@/components/ActionForm';
 
-type In = { model: string; description: string; qty: string; unit_price: string; gtip: string; unit_weight_kg: string };
-function parseItems(raw: string): { items?: { model: string; description: string | null; qty: number; unit_price: number; gtip: string | null; unit_weight_kg: number | null; sort: number }[]; error?: string } {
+type In = { model: string; description: string; qty: string; unit_price: string; gtip: string; unit_weight_kg: string; needs_cert?: boolean };
+function parseItems(raw: string): { items?: { model: string; description: string | null; qty: number; unit_price: number; gtip: string | null; unit_weight_kg: number | null; needs_cert: boolean; sort: number }[]; error?: string } {
   let arr: In[];
   try { arr = JSON.parse(raw || '[]'); } catch { return { error: 'Kalemler okunamadı.' }; }
   if (!Array.isArray(arr) || arr.length > 200) return { error: 'Kalem listesi geçersiz.' };
@@ -20,7 +20,7 @@ function parseItems(raw: string): { items?: { model: string; description: string
     if (!Number.isInteger(qty) || qty <= 0) return { error: `${r.model}: adet pozitif tam sayı olmalı.` };
     if (!(price >= 0)) return { error: `${r.model}: birim fiyat geçersiz.` };
     if (kg !== null && !(kg >= 0)) return { error: `${r.model}: ağırlık geçersiz.` };
-    out.push({ model: r.model.trim().toUpperCase().slice(0, 80), description: (r.description || '').trim().slice(0, 300) || null, qty, unit_price: price, gtip: (r.gtip || '').trim().slice(0, 20) || null, unit_weight_kg: kg, sort: i });
+    out.push({ model: r.model.trim().toUpperCase().slice(0, 80), description: (r.description || '').trim().slice(0, 300) || null, qty, unit_price: price, gtip: (r.gtip || '').trim().slice(0, 20) || null, unit_weight_kg: kg, needs_cert: r.needs_cert !== false, sort: i });
   }
   return { items: out };
 }

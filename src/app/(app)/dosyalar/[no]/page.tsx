@@ -59,7 +59,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
     </div></div>);
 
   if (tab === 'kalemler') body = (<div className="card"><h2>Ürün kalemleri</h2><ActionForm action={saveItems} submit="Kalemleri kaydet"><input type="hidden" name="no" value={no} />
-    <ItemsEditor products={prods} initial={items.map(i => ({ model: i.model, description: i.description ?? '', qty: String(i.qty), unit_price: String(Number(i.unit_price)), gtip: i.gtip ?? '', unit_weight_kg: i.unit_weight_kg == null ? '' : String(Number(i.unit_weight_kg)) }))} />
+    <ItemsEditor products={prods} initial={items.map(i => ({ model: i.model, description: i.description ?? '', qty: String(i.qty), unit_price: String(Number(i.unit_price)), gtip: i.gtip ?? '', unit_weight_kg: i.unit_weight_kg == null ? '' : String(Number(i.unit_weight_kg)), needs_cert: i.needs_cert !== false }))} />
   </ActionForm><p className="note">Kaydettiğinizde ödenmemiş kapora ve bakiye tutarları yeni toplama göre güncellenir. Ödenmiş taksitler değişmez.</p></div>);
 
   if (tab === 'belgeler') {

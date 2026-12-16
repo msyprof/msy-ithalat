@@ -15,7 +15,8 @@ export function analyze(f: AnyRec, items: AnyRec[], docs: AnyRec[], payments: An
   const data = Object.fromEntries(Object.entries(latest).map(([k, v]) => [k, v.ai_data]));
   const checks: Check[] = [...compareFile({ items, container_no: f.container_no, pol: f.pol, pod: f.pod, incoterm: f.incoterm, currency: f.currency }, data), ...comparePayments(payments, data)];
   const dec = new Map(decisions.map(d => [d.check_key, d]));
-  const models = [...new Set(items.map(i => String(i.model)))];
+  // Sertifika/etiket kontrolü yalnızca "sertifika gerekli" işaretli kalemler için (yedek parça vb. hariç)
+  const models = [...new Set(items.filter(i => i.needs_cert !== false).map(i => String(i.model)))];
   const cert: (CItem & { docId: string; name: string })[] = [];
   for (const d of docs) if ((d.doc_type === 'CE' || d.doc_type === 'TR') && d.ai_status === 'okundu' && d.ai_data)
     for (const c of checkCertificate(d.ai_data, models, f.supplier_name ?? '', todayIst())) cert.push({ ...c, docId: d.id, name: d.original_name });
