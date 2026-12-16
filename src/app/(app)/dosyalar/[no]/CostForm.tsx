@@ -12,7 +12,7 @@ const blank = (k: string): Row => { const c = costCat(k); return { cat: c.k, des
 const fmtIn = (n: number) => n ? n.toLocaleString('tr-TR', { maximumFractionDigits: 2 }) : '';
 
 export default function CostForm({ no, items, init, isFinal, saved }: { no: string; items: CostItem[]; init: CostInput; isFinal: boolean; saved: boolean }) {
-  const [rows, setRows] = useState<Row[]>(init.lines.length ? init.lines.map(l => ({ ...l, amount: fmtIn(l.amount) })) : saved ? [] : STARTER.map(blank));
+  const [rows, setRows] = useState<Row[]>(init.lines.length ? init.lines.map(l => ({ ...l, amount: fmtIn(l.amount) })) : STARTER.map(blank));
   const [fx, setFx] = useState(init.fx_rate ? String(init.fx_rate).replace('.', ',') : '');
   const [alloc, setAlloc] = useState<string>(init.alloc_method);
   const [add, setAdd] = useState('tse');
