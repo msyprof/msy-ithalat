@@ -6,11 +6,11 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-let url = process.env.DATABASE_URL;
+let url = process.env.DATABASE_URL?.trim();
 // Şifre ayrı verilirse (DB_PASSWORD) adrese güvenli biçimde yerleştirilir; özel karakterler sorun çıkarmaz.
 if (url && process.env.DB_PASSWORD) {
   const u = new URL(url.replace(/\[YOUR-[A-Z-]*PASSWORD\]/, 'x'));
-  u.password = encodeURIComponent(process.env.DB_PASSWORD);
+  u.password = encodeURIComponent(process.env.DB_PASSWORD.trim());
   url = u.toString();
 }
 if (!url) { console.error('DATABASE_URL tanımlı değil.'); process.exit(1); }
