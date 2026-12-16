@@ -7,7 +7,15 @@ function need(name: string): string {
 }
 
 export const env = {
-  get dbUrl() { return process.env.APP_DATABASE_URL || need('DATABASE_URL'); },
+  get dbUrl() {
+    const raw = (process.env.APP_DATABASE_URL || need('DATABASE_URL')).trim();
+    const pw = process.env.APP_DB_PASSWORD?.trim();
+    if (!pw || !/\[YOUR-[A-Z-]*PASSWORD\]/.test(raw)) return raw;
+    // Şifre ayrı ortam değişkeninde tutulur; adresteki yer tutucuya güvenli biçimde yerleştirilir.
+    const u = new URL(raw.replace(/\[YOUR-[A-Z-]*PASSWORD\]/, 'x'));
+    u.password = encodeURIComponent(pw);
+    return u.toString();
+  },
   get authSecret() {
     const s = need('AUTH_SECRET');
     if (s.length < 32) throw new Error('AUTH_SECRET en az 32 karakter olmalı');

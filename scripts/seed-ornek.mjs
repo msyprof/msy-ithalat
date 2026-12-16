@@ -1,7 +1,8 @@
 // YALNIZCA GELİŞTİRME/TEST: sisteme uydurma örnek tedarikçi, ürün ve ithalat dosyaları ekler.
 // Gerçek verinin olduğu veritabanında çalışmaz (dosya varsa durur).
 import postgres from 'postgres';
-const url = process.env.DATABASE_URL; if (!url) { console.error('DATABASE_URL gerekli'); process.exit(1); }
+let url = process.env.DATABASE_URL?.trim(); if (!url) { console.error('DATABASE_URL gerekli'); process.exit(1); }
+if (process.env.DB_PASSWORD) { const u = new URL(url.replace(/\[YOUR-[A-Z-]*PASSWORD\]/, 'x')); u.password = encodeURIComponent(process.env.DB_PASSWORD.trim()); url = u.toString(); }
 const sql = postgres(url, { ssl: /localhost|127\.0\.0\.1/.test(url) ? false : 'require', max: 1, prepare: false, onnotice: () => {} });
 try {
   const [{ n }] = await sql`select count(*)::int as n from msy.import_files`;
