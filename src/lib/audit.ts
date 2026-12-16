@@ -27,6 +27,7 @@ export const ACTION_LABELS: Record<string, string> = {
   gumruk_guncellendi: 'Gümrük bilgileri güncellendi', rapor_indirildi: 'Rapor indirildi',
   aktarim_yapildi: 'Eski kayıtlar aktarıldı',
   yedek_indirildi: 'Tam yedek indirildi',
+  ornek_veriler_silindi: 'Örnek (test) veriler silindi',
 };
 
 export async function audit(action: string, o: { userId?: string | null; email?: string | null; detail?: Record<string, unknown>; ip?: string | null; ua?: string | null } = {}) {

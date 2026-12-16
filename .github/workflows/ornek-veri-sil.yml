@@ -1,0 +1,26 @@
+# Örnek (test) verileri siler. GERİ ALINAMAZ. Kullanıcılar ve işlem geçmişi korunur.
+# Çalıştırmak için onay kutusuna tam olarak ORNEK-VERILERI-SIL yazılmalıdır.
+name: Örnek verileri sil (geri alınamaz)
+on:
+  workflow_dispatch:
+    inputs:
+      onay:
+        description: 'Onay için tam olarak ORNEK-VERILERI-SIL yazın'
+        required: true
+permissions:
+  contents: read
+jobs:
+  sil:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci --omit=dev --ignore-scripts
+      - env:
+          ONAY: ${{ inputs.onay }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+        run: node scripts/clear-sample.mjs
