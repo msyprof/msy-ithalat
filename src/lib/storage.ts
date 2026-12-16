@@ -17,7 +17,7 @@ const sb = () => {
   const { SUPABASE_URL: u, SUPABASE_SECRET_KEY: k } = process.env;
   if (!u || !k) return null;
   const bucket = process.env.STORAGE_BUCKET || 'belgeler';
-  return { base: u.replace(/\/$/, '') + '/storage/v1', bucket, h: { apikey: k, Authorization: `Bearer ${k}` } };
+  return { base: u.replace(/\/$/, '') + '/storage/v1', bucket, h: k.startsWith("sb_") ? { apikey: k } as Record<string, string> : { apikey: k, Authorization: `Bearer ${k}` } };
 };
 const localDir = () => {
   if (process.env.NODE_ENV === 'production' && process.env.ALLOW_LOCAL_STORAGE !== '1') throw new Error('Belge deposu (Cloudflare R2) ayarları eksik');
