@@ -37,6 +37,9 @@ jobs:
       - name: Şifreli yedek al
         if: steps.chk.outputs.skip != '1'
         run: node scripts/backup.mjs yedek
+      - name: Yedeği doğrula (şifre çözme + içerik okuma)
+        if: steps.chk.outputs.skip != '1'
+        run: node scripts/restore.mjs "$(ls yedek/*.enc | head -1)" --dogrula
       - name: Yedeği GitHub'da sakla (şifreli, 90 gün)
         if: steps.chk.outputs.skip != '1'
         uses: actions/upload-artifact@v4

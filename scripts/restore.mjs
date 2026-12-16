@@ -5,7 +5,9 @@ import { spawn } from 'node:child_process';
 import { createDecipheriv } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
-const file = process.argv[2], target = process.env.RESTORE_DATABASE_URL, keyB64 = process.env.BACKUP_KEY;
+const file = process.argv[2], keyB64 = process.env.BACKUP_KEY;
+const verifyOnly = process.argv.includes('--dogrula');   // yalnızca çözülebildiğini ve içeriğin okunabildiğini kontrol eder
+const target = verifyOnly ? 'dogrula' : process.env.RESTORE_DATABASE_URL;
 if (!file || !target || !keyB64) { console.error('Kullanım: RESTORE_DATABASE_URL=... BACKUP_KEY=... node scripts/restore.mjs <dosya>'); process.exit(1); }
 if (target === process.env.DATABASE_URL && !process.argv.includes('--canliya-yukle-onayliyorum')) {
   console.error('Hedef canlı veritabanı. Bilerek yapıyorsanız --canliya-yukle-onayliyorum ekleyin.'); process.exit(1);
@@ -18,6 +20,15 @@ d.setAuthTag(tag);
 let plain;
 try { plain = Buffer.concat([d.update(body), d.final()]); }
 catch { console.error('Yedek çözülemedi: anahtar yanlış ya da dosya bozulmuş/değiştirilmiş.'); process.exit(1); }
+if (verifyOnly) {
+  const l = spawn('pg_restore', ['--list'], { stdio: ['pipe', 'pipe', 'inherit'] });
+  let out = ''; l.stdout.on('data', d => out += d); l.stdin.end(plain);
+  const c = await new Promise(res => l.on('close', res));
+  const tables = (out.match(/TABLE DATA msy /g) || []).length;
+  if (c !== 0 || tables < 5) { console.error('Yedek doğrulanamadı.'); process.exit(1); }
+  console.log(`✓ Yedek doğrulandı: şifre çözüldü, bütünlük etiketi geçerli, ${tables} tablonun verisi okunabiliyor.`);
+  process.exit(0);
+}
 const r = spawn('pg_restore', ['--no-owner', '--no-privileges', '--exit-on-error', '--dbname', target], { stdio: ['pipe', 'inherit', 'inherit'] });
 r.stdin.end(plain);
 const code = await new Promise(res => r.on('close', res));
