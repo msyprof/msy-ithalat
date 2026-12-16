@@ -43,12 +43,37 @@ export function paymentPlan(total: number, depositPct: number, piDate: string | 
   ];
 }
 
-export type CostInput = { freight_usd: number; insurance_usd: number; bank_usd: number; fx_rate: number; duty_try: number; broker_try: number; transport_try: number; other_try: number; alloc_method: 'deger' | 'agirlik' | 'adet' };
+/** Masraf türleri. include: geliş maliyetine katılır mı (ithalat KDV'si genelde indirilebildiği için katılmaz). */
+export const COST_CATS = [
+  { k: 'navlun', label: 'Navlun (gemi)', cur: 'USD', include: true },
+  { k: 'sigorta', label: 'Sigorta', cur: 'USD', include: true },
+  { k: 'banka', label: 'Banka / transfer masrafı', cur: 'USD', include: true },
+  { k: 'vergi', label: 'Gümrük vergisi (GV, İGV)', cur: 'TRY', include: true },
+  { k: 'kdv', label: 'İthalat KDV', cur: 'TRY', include: false },
+  { k: 'tse', label: 'TSE / ürün güvenliği denetimi', cur: 'TRY', include: true },
+  { k: 'musavir', label: 'Gümrük müşaviri ücreti', cur: 'TRY', include: true },
+  { k: 'antrepo', label: 'Antrepo / ardiye', cur: 'TRY', include: true },
+  { k: 'liman', label: 'Liman, yükleme-boşaltma, THC', cur: 'TRY', include: true },
+  { k: 'nakliye', label: 'Yurt içi nakliye', cur: 'TRY', include: true },
+  { k: 'diger', label: 'Diğer', cur: 'TRY', include: true },
+] as const;
+export const costCat = (k: string) => COST_CATS.find(c => c.k === k) ?? COST_CATS[COST_CATS.length - 1];
+export type CostLine = { cat: string; desc: string; amount: number; cur: 'USD' | 'TRY'; include: boolean };
+export type CostInput = { fx_rate: number; alloc_method: 'deger' | 'agirlik' | 'adet'; lines: CostLine[] };
 export type CostItem = { model: string; qty: number; unit_price: number; unit_weight_kg: number };
+/** Veritabanı satırından (import_costs) maliyet girdisi. */
+export function costInput(c: Record<string, unknown> | null | undefined): CostInput {
+  const raw = Array.isArray(c?.lines) ? (c!.lines as Record<string, unknown>[]) : [];
+  return { fx_rate: num(c?.fx_rate), alloc_method: ((c?.alloc_method as string) ?? 'deger') as CostInput['alloc_method'],
+    lines: raw.map(l => ({ cat: String(l.cat ?? 'diger'), desc: String(l.desc ?? ''), amount: num(l.amount), cur: l.cur === 'USD' ? 'USD' : 'TRY', include: l.include !== false })) };
+}
 export function landedCost(items: CostItem[], c: CostInput) {
   const fob = items.reduce((s, i) => s + i.qty * i.unit_price, 0);
-  const usdExtra = c.freight_usd + c.insurance_usd + c.bank_usd;
-  const tryExtra = c.duty_try + c.broker_try + c.transport_try + c.other_try;
+  const inc = c.lines.filter(l => l.include && l.amount > 0);
+  const usdExtra = inc.filter(l => l.cur === 'USD').reduce((s, l) => s + l.amount, 0);
+  const tryExtra = inc.filter(l => l.cur === 'TRY').reduce((s, l) => s + l.amount, 0);
+  const excludedTry = c.lines.filter(l => !l.include && l.cur === 'TRY').reduce((s, l) => s + l.amount, 0);
+  const excludedUsd = c.lines.filter(l => !l.include && l.cur === 'USD').reduce((s, l) => s + l.amount, 0);
   const extra = usdExtra + (c.fx_rate > 0 ? tryExtra / c.fx_rate : 0);
   const base = items.map(i => c.alloc_method === 'deger' ? i.qty * i.unit_price : c.alloc_method === 'agirlik' ? i.qty * (i.unit_weight_kg || 0) : i.qty);
   const bs = base.reduce((a, b) => a + b, 0);
@@ -57,7 +82,8 @@ export function landedCost(items: CostItem[], c: CostInput) {
     const unit = i.unit_price + share;
     return { ...i, share, unit, unitTry: unit * c.fx_rate, lineTotal: unit * i.qty };
   });
-  return { fob, usdExtra, tryExtra, extra, total: fob + extra, pct: fob ? extra / fob * 100 : 0, rows, missingFx: tryExtra > 0 && !(c.fx_rate > 0) };
+  const noWeight = c.alloc_method === 'agirlik' && items.some(i => !(i.unit_weight_kg > 0));
+  return { fob, usdExtra, tryExtra, excludedTry, excludedUsd, extra, total: fob + extra, pct: fob ? extra / fob * 100 : 0, rows, missingFx: tryExtra > 0 && !(c.fx_rate > 0), noWeight };
 }
 
 /** ISO 6346 konteyner numarası kontrol hanesi doğrulaması (ör. MSKU1234565). */

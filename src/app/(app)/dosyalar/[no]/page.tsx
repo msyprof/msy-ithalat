@@ -17,7 +17,7 @@ import { savePayment } from '@/app/(app)/odemeler/actions';
 import { decide } from '@/app/(app)/kontrol/actions';
 import { trashDoc, restoreDoc } from '@/app/(app)/belgeler/actions';
 import { ACTION_LABELS } from '@/lib/audit';
-import { STATUS, CUSTOMS, DOC_TYPES, docType, missingFor, fmtUsd, fmtDate, fmtNum, num, daysUntil, containerValid } from '@/lib/domain';
+import { STATUS, CUSTOMS, DOC_TYPES, docType, missingFor, costInput, fmtUsd, fmtDate, fmtNum, num, daysUntil, containerValid } from '@/lib/domain';
 
 const TABS = [['ozet', 'Özet'], ['kalemler', 'Ürün kalemleri'], ['belgeler', 'Belgeler'], ['kontrol', 'Kontrol'], ['odemeler', 'Ödemeler'], ['gumruk', 'Gümrük'], ['maliyet', 'Maliyet'], ['gecmis', 'Geçmiş']] as const;
 const AI_PILL: Record<string, [string, string]> = { bekliyor: ['w', 'Okuma bekliyor'], okunuyor: ['w', 'Yapay zekâ okuyor'], okundu: ['ok', 'Okundu'], hata: ['r', 'Okunamadı'], desteklenmiyor: ['n', 'Arşivde'] };
@@ -177,7 +177,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
 
   if (tab === 'maliyet') body = (<div className="card"><h2>Geliş maliyeti {cost?.is_final ? <span className="pill ok">Kesin</span> : <span className="pill w">Tahmini</span>}</h2>
     <CostForm no={no} isFinal={!!cost?.is_final} items={items.map(i => ({ model: i.model, qty: num(i.qty), unit_price: num(i.unit_price), unit_weight_kg: num(i.unit_weight_kg) }))}
-      init={{ freight_usd: num(cost?.freight_usd), insurance_usd: num(cost?.insurance_usd), bank_usd: num(cost?.bank_usd), fx_rate: num(cost?.fx_rate), duty_try: num(cost?.duty_try), broker_try: num(cost?.broker_try), transport_try: num(cost?.transport_try), other_try: num(cost?.other_try), alloc_method: cost?.alloc_method ?? 'deger' }} />
+      init={costInput(cost as never)} saved={!!cost} />
     <div style={{ marginTop: 12 }}><a className="btn" href={`/rapor/dosya/${no}`} target="_blank" rel="noopener">Yazdırılabilir dosya raporu</a></div></div>);
 
   if (tab === 'gecmis') body = (<div className="card"><h2>Dosya geçmişi</h2><div className="scroll"><table className="t"><tbody>

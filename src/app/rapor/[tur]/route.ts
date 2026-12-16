@@ -3,7 +3,7 @@ import { getSession } from '@/lib/auth';
 import { can } from '@/lib/roles';
 import { sql } from '@/lib/db';
 import { audit } from '@/lib/audit';
-import { STATUS, landedCost, num } from '@/lib/domain';
+import { STATUS, landedCost, costInput, num } from '@/lib/domain';
 
 const cell = (v: unknown) => { let s = v == null ? '' : typeof v === 'number' ? String(v).replace('.', ',') : String(v); if (/^[=+\-@]/.test(s)) s = "'" + s; return /[;"\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 const csv = (head: string[], rows: unknown[][]) => '﻿' + [head, ...rows].map(r => r.map(cell).join(';')).join('\r\n');
@@ -26,7 +26,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ tur: str
     const rows: unknown[][] = [];
     for (const f of files) {
       const it = items.filter(i => i.file_id === f.id).map(i => ({ model: i.model, qty: num(i.qty), unit_price: num(i.unit_price), unit_weight_kg: num(i.unit_weight_kg) }));
-      const r = landedCost(it, { freight_usd: num(f.freight_usd), insurance_usd: num(f.insurance_usd), bank_usd: num(f.bank_usd), fx_rate: num(f.fx_rate), duty_try: num(f.duty_try), broker_try: num(f.broker_try), transport_try: num(f.transport_try), other_try: num(f.other_try), alloc_method: f.alloc_method ?? 'deger' });
+      const r = landedCost(it, costInput(f));
       for (const x of r.rows) rows.push([f.file_no, f.short_name, x.model, x.qty, +x.unit_price.toFixed(4), +x.share.toFixed(4), +x.unit.toFixed(4), num(f.fx_rate) ? +x.unitTry.toFixed(2) : '', f.is_final ? 'Kesin' : 'Tahmini']);
     }
     body = csv(['Dosya no', 'Tedarikçi', 'Model', 'Adet', 'FOB birim USD', 'Masraf payı USD', 'Geliş maliyeti USD', 'Geliş maliyeti TL', 'Durum'], rows);

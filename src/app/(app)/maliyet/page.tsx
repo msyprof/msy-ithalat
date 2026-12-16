@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { requireUser } from '@/lib/auth';
 import { sql } from '@/lib/db';
 import { PageHead, Empty, StatusPill } from '@/components/ui';
-import { landedCost, fmtUsd, fmtNum, num } from '@/lib/domain';
+import { landedCost, costInput, fmtUsd, fmtNum, num } from '@/lib/domain';
 
 export default async function Page() {
   await requireUser('maliyet');
@@ -10,7 +10,7 @@ export default async function Page() {
   const items = await sql`select file_id, model, qty, unit_price, unit_weight_kg from import_items`;
   const rows = files.map(f => {
     const it = items.filter(i => i.file_id === f.id).map(i => ({ model: i.model, qty: num(i.qty), unit_price: num(i.unit_price), unit_weight_kg: num(i.unit_weight_kg) }));
-    const r = landedCost(it, { freight_usd: num(f.freight_usd), insurance_usd: num(f.insurance_usd), bank_usd: num(f.bank_usd), fx_rate: num(f.fx_rate), duty_try: num(f.duty_try), broker_try: num(f.broker_try), transport_try: num(f.transport_try), other_try: num(f.other_try), alloc_method: f.alloc_method ?? 'deger' });
+    const r = landedCost(it, costInput(f));
     return { f, r };
   });
   return (<>

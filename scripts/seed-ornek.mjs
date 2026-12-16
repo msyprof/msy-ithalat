@@ -42,7 +42,10 @@ try {
     await sql`insert into msy.payments ${sql({ file_id: f.id, kind: 'kapora', amount: dep, due_date: d(piD + 5), paid_at: status >= 1 ? d(piD + 4) : null, bank_ref: status >= 1 ? 'ÖRNEK-' + file_no.slice(-3) + 'K' : null })}`;
     await sql`insert into msy.payments ${sql({ file_id: f.id, kind: 'bakiye', amount: Math.round((total - dep) * 100) / 100, due_date: d(etdD - 7), paid_at: status >= 3 ? d(etdD - 8) : null, bank_ref: status >= 3 ? 'ÖRNEK-' + file_no.slice(-3) + 'B' : null })}`;
     const big = container_type.includes('40');
-    await sql`insert into msy.import_costs ${sql({ file_id: f.id, freight_usd: big ? 3400 : container_type.includes('20') ? 2300 : 1250, insurance_usd: Math.round(total * 0.0035), bank_usd: 70, fx_rate: status >= 5 ? 42.8 : 0, duty_try: status >= 5 ? Math.round(total * 42.8 * 0.1) : 0, broker_try: status >= 5 ? 9500 : 0, transport_try: status >= 5 ? (big ? 18000 : 12000) : 0, other_try: status >= 5 ? 2500 : 0, is_final: final })}`;
+    const L = (cat, desc, amount, cur) => ({ cat, desc, amount, cur, include: true });
+    const lines = [L('navlun', 'Navlun (gemi)', big ? 3400 : container_type.includes('20') ? 2300 : 1250, 'USD'), L('sigorta', 'Sigorta', Math.round(total * 0.0035), 'USD'), L('banka', 'Banka / transfer masrafı', 70, 'USD'),
+      ...(status >= 5 ? [L('vergi', 'Gümrük vergileri', Math.round(total * 42.8 * 0.1), 'TRY'), L('musavir', 'Gümrük müşaviri ücreti', 9500, 'TRY'), L('nakliye', 'Yurt içi nakliye', big ? 18000 : 12000, 'TRY'), L('antrepo', 'Ardiye', 2500, 'TRY')] : [])];
+    await sql`insert into msy.import_costs ${sql({ file_id: f.id, fx_rate: status >= 5 ? 42.8 : 0, lines: sql.json(lines), is_final: final })}`;
   }
   console.log('✓ Örnek veriler eklendi: 3 tedarikçi, 10 ürün, 7 ithalat dosyası.');
 } finally { await sql.end(); }
