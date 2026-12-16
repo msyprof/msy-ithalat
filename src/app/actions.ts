@@ -24,7 +24,7 @@ export async function loginAction(_: FormState, fd: FormData): Promise<FormState
 
 export async function codeAction(_: FormState, fd: FormData): Promise<FormState> {
   const { ip, ua } = await clientInfo();
-  const r = await codeStep(str(fd, 'code', 20), ip, ua);
+  const r = await codeStep(str(fd, 'code', 20), ip, ua, fd.get('remember') === '1');
   if (r === 'ok') redirect('/');
   return r;
 }

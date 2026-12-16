@@ -14,6 +14,7 @@ import { can, type Perm, type Role } from './roles';
 export const POLICY = {
   idleMin: 30,        // işlemsizlikte oturum kapanır (dakika)
   absHours: 12,       // en uzun oturum süresi (saat)
+  rememberDays: 90,   // "bu cihazda açık kalsın" seçilirse: işlemsizlikte kapanmaz, en çok bu kadar gün
   codeMin: 10,        // e-posta kodu geçerlilik süresi (dakika)
   maxFail: 5,         // kilitlenmeden önceki hatalı deneme sayısı
   lockMin: 15,        // kilit süresi (dakika)
@@ -29,7 +30,7 @@ const SESSION = 'msy_s';
 const PENDING = 'msy_c';
 const cookieOpts = (maxAge: number) => ({ httpOnly: true, secure: env.cookieSecure, sameSite: 'strict' as const, path: '/', maxAge });
 
-export type SessionUser = { id: string; email: string; fullName: string; role: Role; sessionId: string };
+export type SessionUser = { id: string; email: string; fullName: string; role: Role; sessionId: string; remember: boolean };
 type UserRow = { id: string; email: string; full_name: string; password_hash: string; role: Role; is_active: boolean; failed_attempts: number; locked_until: Date | null };
 
 /* ---------------- Oturum ---------------- */
@@ -40,19 +41,19 @@ export const getSession = cache(async function getSession(): Promise<{ user: Ses
   const t = jar.get(name(SESSION))?.value;
   if (!t) return { user: null, expired: false };
   const [r] = await sql`
-    select s.id as sid, s.last_seen_at, s.expires_at, s.ip, u.id, u.email, u.full_name, u.role, u.is_active
+    select s.id as sid, s.last_seen_at, s.expires_at, s.ip, s.remember, u.id, u.email, u.full_name, u.role, u.is_active
     from sessions s join users u on u.id = s.user_id
     where s.token_hash = ${sha256(t)} and s.revoked_at is null`;
   if (!r) return { user: null, expired: true };
   const now = Date.now();
-  const idle = now - new Date(r.last_seen_at).getTime() > POLICY.idleMin * 60_000;
+  const idle = !r.remember && now - new Date(r.last_seen_at).getTime() > POLICY.idleMin * 60_000;
   if (!r.is_active || idle || new Date(r.expires_at).getTime() < now) {
     const upd = await sql`update sessions set revoked_at = now() where id = ${r.sid} and revoked_at is null returning id`;
     if (upd.length) await audit('oturum_zaman_asimi', { userId: r.id, email: r.email, detail: { neden: idle ? 'islemsizlik' : 'sure_doldu' } });
     return { user: null, expired: true };
   }
   if (now - new Date(r.last_seen_at).getTime() > 60_000) await sql`update sessions set last_seen_at = now() where id = ${r.sid}`;
-  return { user: { id: r.id, email: r.email, fullName: r.full_name, role: r.role, sessionId: r.sid }, expired: false };
+  return { user: { id: r.id, email: r.email, fullName: r.full_name, role: r.role, sessionId: r.sid, remember: !!r.remember }, expired: false };
 });
 
 export async function requireUser(perm?: Perm): Promise<SessionUser> {
@@ -65,11 +66,12 @@ export async function requireUser(perm?: Perm): Promise<SessionUser> {
   return user;
 }
 
-async function createSession(userId: string, ip: string, ua: string) {
+async function createSession(userId: string, ip: string, ua: string, remember = false) {
   const token = newToken();
-  await sql`insert into sessions (user_id, token_hash, expires_at, ip, user_agent)
-    values (${userId}, ${sha256(token)}, now() + make_interval(hours => ${POLICY.absHours}), ${ip}, ${ua.slice(0, 300)})`;
-  (await cookies()).set(name(SESSION), token, cookieOpts(POLICY.absHours * 3600));
+  const hours = remember ? POLICY.rememberDays * 24 : POLICY.absHours;
+  await sql`insert into sessions (user_id, token_hash, expires_at, ip, user_agent, remember)
+    values (${userId}, ${sha256(token)}, now() + make_interval(hours => ${hours}), ${ip}, ${ua.slice(0, 300)}, ${remember})`;
+  (await cookies()).set(name(SESSION), token, cookieOpts(hours * 3600));
 }
 
 export async function endSession(reason: 'cikis' | 'zaman-asimi') {
@@ -182,7 +184,7 @@ export async function pendingEmail(): Promise<string | null> {
   return a.slice(0, 2) + '•••@' + d;
 }
 
-export async function codeStep(code: string, ip: string, ua: string): Promise<FormState | 'ok'> {
+export async function codeStep(code: string, ip: string, ua: string, remember = false): Promise<FormState | 'ok'> {
   const c = await pendingChallenge();
   if (!c || c.consumed_at || new Date(c.expires_at).getTime() < Date.now() || !c.is_active)
     return { error: 'Kodun süresi doldu veya geçersiz. Lütfen yeniden giriş yapın.', restart: true };
@@ -197,9 +199,9 @@ export async function codeStep(code: string, ip: string, ua: string): Promise<Fo
   const used = await sql`update login_challenges set consumed_at = now() where id = ${c.id} and consumed_at is null returning id`;
   if (!used.length) return { error: 'Bu kod zaten kullanıldı. Lütfen yeniden giriş yapın.', restart: true };
   await sql`update users set failed_attempts = 0, locked_until = null, last_login_at = now() where id = ${c.user_id}`;
-  await createSession(c.user_id, ip, ua);
+  await createSession(c.user_id, ip, ua, remember);
   (await cookies()).delete(name(PENDING));
-  await audit('giris', { userId: c.user_id, email: c.email, ip, ua });
+  await audit('giris', { userId: c.user_id, email: c.email, ip, ua, detail: remember ? { cihazda_acik_kalsin: true } : {} });
   return 'ok';
 }
 

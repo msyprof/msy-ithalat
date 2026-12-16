@@ -33,6 +33,7 @@ export function CodeForm() {
     <form onSubmit={keep(act)}>
       <label htmlFor="code">Doğrulama kodu</label>
       <input id="code" name="code" className="code" inputMode="numeric" autoComplete="one-time-code" maxLength={7} pattern="[0-9 ]{6,7}" required autoFocus />
+      <label className="remember"><input type="checkbox" name="remember" value="1" defaultChecked /> Bu cihazda oturumum açık kalsın<small>Siz “Güvenli çıkış” yapana kadar açık kalır (en çok 90 gün). Ortak kullanılan bilgisayarlarda işareti kaldırın.</small></label>
       <Msg s={s} />{!s?.error && <Msg s={r} />}
       {restart ? <a className="lbtn" style={{ display: 'block', textAlign: 'center', textDecoration: 'none' }} href="/giris">Yeniden giriş yap</a> : <Submit pending={pending}>Doğrula ve gir</Submit>}
     </form>

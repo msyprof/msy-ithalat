@@ -22,6 +22,6 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       </div>
       <div className="view">{children}</div>
     </main>
-    <IdleGuard minutes={POLICY.idleMin} logout={logoutAction} />
+    {!me.remember && <IdleGuard minutes={POLICY.idleMin} logout={logoutAction} />}
   </div>);
 }
