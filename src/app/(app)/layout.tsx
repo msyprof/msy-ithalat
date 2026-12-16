@@ -3,6 +3,7 @@ import { can, ROLE_LABELS } from '@/lib/roles';
 import { MODULES } from '@/lib/modules';
 import SideNav from '@/components/SideNav';
 import { IdleGuard } from '@/components/forms';
+import BackButton from '@/components/BackButton';
 import { logoutAction } from '@/app/actions';
 import { aiProvider } from '@/lib/ai';
 
@@ -16,6 +17,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     <aside className="side"><div className="side-logo"><img src="/msy-logo.png" alt="MSY Professional" width={900} height={271} /><span>İthalat Yönetimi</span></div><SideNav mods={mods} /></aside>
     <main>
       <div className="top">
+        <BackButton />
         {aiProvider() === 'mock' ? <span className="pill w">Test modu · yapay zekâ yalnızca örnek belgeleri okur</span> : <span />}
         <div className="usr"><span className="nm">{me.fullName} · {ROLE_LABELS[me.role]}</span><span className="av">{initials}</span>
           <form action={logoutAction}><button className="btn sm">Güvenli çıkış</button></form></div>

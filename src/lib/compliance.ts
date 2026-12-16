@@ -4,11 +4,12 @@ export type CItem = { doc: string; label: string; status: 'ok' | 'bad' | 'warn';
 const normModel = (m: unknown) => String(m ?? '').toUpperCase().replace(/[\s_]/g, '');
 const words = (s: unknown) => new Set(String(s ?? '').toUpperCase().replace(/CO\.?|LTD\.?|LIMITED|COMPANY|CORP\.?|INC\.?|GROUP|TRADING|INDUSTRY|INDUSTRIAL|TECHNOLOGY|MANUFACTUR\w*|[,.()&]/g, ' ').split(/\s+/).filter(w => w.length >= 3));
 
-export function checkCertificate(cert: AnyRec, models: string[], supplierName: string, todayIso: string): CItem[] {
-  const out: CItem[] = []; const doc = cert.cert_kind ?? 'Sertifika';
+export function checkCertificate(cert: AnyRec, models: string[], supplierName: string, todayIso: string, opts: { skipModels?: boolean; doc?: string } = {}): CItem[] {
+  const out: CItem[] = []; const doc = opts.doc ?? cert.cert_kind ?? 'Sertifika';
+  if (opts.skipModels) models = [];   // Uygunluk beyanı ürün bazında ayrıca kontrol edilir
   const covered = (cert.models_covered ?? []).map(normModel);
   const missing = models.filter(m => !covered.some((c: string) => c === normModel(m) || (c.endsWith('*') && normModel(m).startsWith(c.slice(0, -1)))));
-  out.push(missing.length ? { doc, label: 'Model kapsamı', status: 'bad', note: `Belgede şu model(ler) yok: ${missing.join(', ')}. Belgede geçenler: ${(cert.models_covered ?? []).join(', ') || '—'}` }
+  if (!opts.skipModels) out.push(missing.length ? { doc, label: 'Model kapsamı', status: 'bad', note: `Belgede şu model(ler) yok: ${missing.join(', ')}. Belgede geçenler: ${(cert.models_covered ?? []).join(', ') || '—'}` }
     : { doc, label: 'Model kapsamı', status: 'ok', note: 'Dosyadaki tüm modeller belgede geçiyor.' });
   if (cert.manufacturer) {
     const a = words(cert.manufacturer), b = words(supplierName);

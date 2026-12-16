@@ -19,8 +19,8 @@ export function analyze(f: AnyRec, items: AnyRec[], docs: AnyRec[], payments: An
   // Sertifika/etiket kontrolü yalnızca "sertifika gerekli" işaretli kalemler için (yedek parça vb. hariç)
   const models = [...new Set(items.filter(i => i.needs_cert !== false).map(i => String(i.model)))];
   const cert: (CItem & { docId: string; name: string })[] = [];
-  for (const d of docs) if ((d.doc_type === 'CE' || d.doc_type === 'TR') && d.ai_status === 'okundu' && d.ai_data)
-    for (const c of checkCertificate(d.ai_data, models, f.supplier_name ?? '', todayIst())) cert.push({ ...c, docId: d.id, name: d.original_name });
+  for (const d of docs) if ((d.doc_type === 'CE' || d.doc_type === 'TR' || d.doc_type === 'UB') && d.ai_status === 'okundu' && d.ai_data)
+    for (const c of checkCertificate(d.ai_data, models, f.supplier_name ?? '', todayIst(), d.doc_type === 'UB' ? { skipModels: true, doc: 'Uygunluk Beyanı' } : d.doc_type === 'CE' ? { doc: 'CE sertifikası' } : {})) cert.push({ ...c, docId: d.id, name: d.original_name });
   const docc = ceCompareAll(docs, approvedCe, models);
   const cov = ceCoverage(items, docs);
   const label: (CItem & { docId: string; name: string })[] = [];

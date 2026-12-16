@@ -1,4 +1,4 @@
-// CE Uygunluk Beyanı (DoC): yeni beyanı, aynı tedarikçinin en son "onaylı referans" beyanıyla karşılaştırır.
+// Uygunluk Beyanı (Declaration of Conformity, belge türü UB): yeni beyanı, aynı tedarikçinin en son "onaylı referans" beyanıyla karşılaştırır.
 type AnyRec = Record<string, any>;
 export type DRow = { label: string; status: 'ok' | 'warn' | 'bad'; note: string };
 
@@ -72,7 +72,7 @@ export type DocCompare = { docId: string; name: string; approved: boolean; ref: 
 const modelsOf = (d: AnyRec) => list(d?.models_covered).map(model);
 const covers = (covered: string[], m: string) => covered.some(c => c === m || (c.endsWith('*') && m.startsWith(c.slice(0, -1))));
 
-/** Bir CE beyanı için en uygun onaylı referans: kendisi dışında, en çok ortak modeli olan (eşitlikte en yeni) onaylı beyan. */
+/** Bir uygunluk beyanı için en uygun onaylı referans: kendisi dışında, en çok ortak modeli olan (eşitlikte en yeni) onaylı beyan. */
 function refFor(ce: AnyRec, approved: AnyRec[]) {
   const mine = new Set(modelsOf(ce.ai_data));
   // Yalnızca ortak modeli olan onaylı beyanlarla karşılaştırılır (farklı ürünün beyanıyla karşılaştırmak yanıltır).
@@ -85,9 +85,9 @@ function refFor(ce: AnyRec, approved: AnyRec[]) {
   return best;
 }
 
-/** Dosyadaki her okunmuş CE beyanını, tedarikçinin onaylı beyanlarından en uygun olanıyla karşılaştırır. */
+/** Dosyadaki her okunmuş uygunluk beyanını, tedarikçinin onaylı beyanlarından en uygun olanıyla karşılaştırır. */
 export function ceCompareAll(docs: AnyRec[], approved: AnyRec[], fileModels: string[]): DocCompare[] {
-  return docs.filter(d => d.doc_type === 'CE' && d.ai_status === 'okundu' && d.ai_data && !d.deleted_at)
+  return docs.filter(d => d.doc_type === 'UB' && d.ai_status === 'okundu' && d.ai_data && !d.deleted_at)
     .sort((a, b) => String(b.uploaded_at).localeCompare(String(a.uploaded_at)))
     .map(ce => {
       const ref = refFor(ce, approved);
@@ -100,9 +100,9 @@ export function ceCompareAll(docs: AnyRec[], approved: AnyRec[], fileModels: str
 export const ceAgainstApproved = (docs: AnyRec[], approved: AnyRec[], fileModels: string[]): DocCompare | null => ceCompareAll(docs, approved, fileModels)[0] ?? null;
 
 export type CeCoverage = { model: string; doc: { id: string; name: string } | null; pending: boolean };
-/** Sertifika gerektiren her model için: bu dosyada o modeli kapsayan bir CE beyanı var mı? */
+/** Sertifika gerektiren her model için: bu dosyada o modeli kapsayan bir uygunluk beyanı var mı? */
 export function ceCoverage(items: AnyRec[], docs: AnyRec[]): CeCoverage[] {
-  const ce = docs.filter(d => d.doc_type === 'CE' && !d.deleted_at);
+  const ce = docs.filter(d => d.doc_type === 'UB' && !d.deleted_at);
   const read = ce.filter(d => d.ai_status === 'okundu' && d.ai_data);
   const pending = ce.some(d => d.ai_status === 'bekliyor' || d.ai_status === 'okunuyor');
   const seen = new Set<string>(); const out: CeCoverage[] = [];

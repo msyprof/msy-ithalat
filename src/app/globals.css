@@ -106,3 +106,4 @@ textarea.fi{min-height:80px;width:100%}
 @media(max-width:900px){.side-logo{padding:0 16px 10px}.side-logo img{max-width:150px}}
 .msg.w{background:var(--wb);color:var(--wk);border-left:4px solid #d99a00}
 .remember{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;align-items:start;margin-top:16px;font-size:14px;color:#e4e6e9;cursor:pointer}.remember input{width:18px;height:18px;margin:1px 0 0;accent-color:var(--red)}.remember small{grid-column:2;color:#9aa0a7;font-size:12.5px;line-height:1.4}
+.top .back{font-weight:600}

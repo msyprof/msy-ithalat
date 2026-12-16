@@ -9,9 +9,9 @@ export default async function Page() {
   const all = await loadAll();
   const cert = all.flatMap(x => x.A.cert.map(c => ({ no: x.f.file_no, c })));
   const label = all.flatMap(x => x.A.label.map(c => ({ no: x.f.file_no, c })));
-  const noCert = all.filter(x => x.f.status >= 2 && !x.docs.some(d => d.doc_type === 'CE' || d.doc_type === 'TR'));
+  const noCert = all.filter(x => x.f.status >= 2 && !x.docs.some(d => d.doc_type === 'CE' || d.doc_type === 'TR' || d.doc_type === 'UB'));
   return (<>
-    <PageHead title="Sertifika ve etiket kontrolü" sub="CE beyanı, EMC / Makine / LVD / RoHS test raporları ve etiket fotoğrafları." />
+    <PageHead title="Sertifika ve etiket kontrolü" sub="CE sertifikası, uygunluk beyanı, EMC / Makine / LVD / RoHS test raporları ve etiket fotoğrafları." />
     {noCert.length > 0 && <div className="miss"><div><b>Sertifikası yüklenmemiş dosyalar</b><span>{noCert.map(x => x.f.file_no).join(', ')}</span></div></div>}
     <div className="card" style={{ marginBottom: 16 }}><h2>Sertifika ve test raporları</h2>{!cert.length ? <Empty>Okunmuş sertifika yok.</Empty> :
       <div className="scroll"><table className="t"><thead><tr><th>Dosya</th><th>Belge</th><th>Kontrol</th><th>Açıklama</th><th>Sonuç</th></tr></thead><tbody>

@@ -13,7 +13,8 @@ function guess(name: string): string {
   if (/commercial|\bci\b|^ci[-_ ]|invoice/.test(n)) return 'CI';
   if (/packing|\bpl\b|^pl[-_ ]/.test(n)) return 'PL';
   if (/bill.?of.?lading|\bb.?l\b|^bl[-_ ]/.test(n)) return 'BL';
-  if (/\bce\b|doc|declaration|uygunluk/.test(n)) return 'CE';
+  if (/declaration|\bdoc\b|uygunluk.?beyan/.test(n)) return 'UB';
+  if (/\bce\b|certificate|attestation|sertifika/.test(n)) return 'CE';
   if (/test|report|rapor|emc|lvd|rohs/.test(n)) return 'TR';
   if (/etiket|label|\.(jpe?g|png|webp)$/.test(n)) return 'ET';
   if (/bakiye|balance/.test(n)) return 'BD';

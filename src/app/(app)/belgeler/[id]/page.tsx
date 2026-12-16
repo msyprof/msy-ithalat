@@ -5,10 +5,10 @@ import { sql } from '@/lib/db';
 import { PageHead } from '@/components/ui';
 import ActionForm from '@/components/ActionForm';
 import ExtractEditor from './ExtractEditor';
-import { rereadDoc, approveDoc, unapproveDoc } from '../actions';
+import { rereadDoc, approveDoc, unapproveDoc, changeDocType } from '../actions';
 import { ceAgainstApproved } from '@/lib/doccompare';
 import DocCompareView from '@/components/DocCompare';
-import { docType, fmtNum } from '@/lib/domain';
+import { docType, fmtNum, DOC_TYPES } from '@/lib/domain';
 import { aiProvider } from '@/lib/ai';
 
 export default async function Page({ params }: { params: Promise<{ id: string }> }) {
@@ -17,11 +17,11 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   if (!/^[0-9a-f-]{36}$/.test(id)) notFound();
   const [d] = await sql`select d.*, f.file_no from documents d join import_files f on f.id = d.file_id where d.id = ${id}`;
   if (!d) notFound();
-  // CE beyanı: tedarikçinin (bu belge dışındaki) en son onaylı beyanıyla karşılaştırma
+  // Uygunluk beyanı: tedarikçinin (bu belge dışındaki) en son onaylı beyanıyla karşılaştırma
   let cmp = null;
-  if (d.doc_type === 'CE' && d.ai_status === 'okundu' && d.ai_data) {
+  if (d.doc_type === 'UB' && d.ai_status === 'okundu' && d.ai_data) {
     const approved = await sql`select d2.id, d2.original_name, d2.ai_data, d2.approved_at, f2.file_no from documents d2 join import_files f2 on f2.id = d2.file_id
-      where f2.supplier_id = (select supplier_id from import_files where id = ${d.file_id}) and d2.doc_type = 'CE' and d2.approved_at is not null and d2.deleted_at is null and d2.ai_data is not null order by d2.approved_at desc limit 5`;
+      where f2.supplier_id = (select supplier_id from import_files where id = ${d.file_id}) and d2.doc_type = 'UB' and d2.approved_at is not null and d2.deleted_at is null and d2.ai_data is not null order by d2.approved_at desc limit 5`;
     const models = (await sql`select model from import_items where file_id = ${d.file_id} and needs_cert`).map(r => String(r.model));
     cmp = ceAgainstApproved([d], approved as never, models);
   }
@@ -37,12 +37,12 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
             : <p className="muted">Bu belge türü yalnızca arşivlenir.</p>) : <p className="muted">Okuma bekleniyor.</p>}
         {(d.ai_status === 'hata' || d.ai_status === 'okundu' || d.ai_status === 'bekliyor') && <div style={{ marginTop: 14 }}><ActionForm action={rereadDoc} confirm={d.ai_status === 'okundu' ? 'Yeniden okunursa elle yapılan düzeltmeler silinir. Devam edilsin mi?' : undefined}><input type="hidden" name="id" value={d.id} /><button className="btn">Yeniden oku</button></ActionForm></div>}
       </div>
-      {d.doc_type === 'CE' && d.ai_status === 'okundu' && <div className="card" style={{ gridColumn: '1 / -1', order: -1 }}>
-        <h2>Önceki onaylı CE beyanıyla karşılaştırma {d.approved_at && <span className="pill ok">Onaylı referans</span>}</h2>
+      {d.doc_type === 'UB' && d.ai_status === 'okundu' && <div className="card" style={{ gridColumn: '1 / -1', order: -1 }}>
+        <h2>Önceki onaylı uygunluk beyanıyla karşılaştırma {d.approved_at && <span className="pill ok">Onaylı referans</span>}</h2>
         <DocCompareView c={cmp} showDoc={false} />
         <div style={{ marginTop: 12 }}>{d.approved_at
           ? <ActionForm action={unapproveDoc}><input type="hidden" name="id" value={d.id} /><button className="btn">Onaylı referans işaretini kaldır</button></ActionForm>
-          : <ActionForm action={approveDoc} confirm="Bu beyanı inceledim ve doğru. Aynı model(ler) için gelecek yeni CE beyanları bununla karşılaştırılsın mı?"><input type="hidden" name="id" value={d.id} /><button className="btn p">Onaylı referans olarak işaretle</button></ActionForm>}</div>
+          : <ActionForm action={approveDoc} confirm="Bu beyanı inceledim ve doğru. Aynı model(ler) için gelecek yeni uygunluk beyanları bununla karşılaştırılsın mı?"><input type="hidden" name="id" value={d.id} /><button className="btn p">Onaylı referans olarak işaretle</button></ActionForm>}</div>
       </div>}
       <div className="card"><h2>Belge bilgileri</h2><dl className="kv">
         <dt>Dosya adı</dt><dd style={{ overflowWrap: 'anywhere' }}>{d.original_name}</dd><dt>Tür</dt><dd>{d.mime}</dd><dt>Boyut</dt><dd>{fmtNum(Number(d.size_bytes) / 1024)} KB</dd>
@@ -50,6 +50,12 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
         <dt>Kaynak</dt><dd>{d.source === 'aktarim' ? `Eski kayıt aktarımı${d.source_path ? ' · ' + d.source_path : ''}` : 'Yükleme'}</dd>
         <dt>Parmak izi</dt><dd className="sml" style={{ overflowWrap: 'anywhere' }}>{d.sha256}</dd>
         <dt>Okuyan</dt><dd>{d.ai_model ?? '—'}{d.ai_confidence != null && ` · güven %${Math.round(Number(d.ai_confidence) * 100)}`}</dd></dl>
+        {!d.deleted_at && <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid var(--ln)' }}><b className="sml">Belge türünü değiştir</b>
+          <p className="sml muted" style={{ margin: '2px 0 8px' }}>Yanlış satıra yüklendiyse doğru türü seçin; belge yeni türe göre yeniden okunur.</p>
+          <ActionForm action={changeDocType} confirm="Belge türü değiştirilip yeniden okunsun mu? Elle yapılan düzeltmeler ve onay işareti silinir.">
+            <input type="hidden" name="id" value={d.id} />
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}><select className="fi" name="type" defaultValue={d.doc_type} aria-label="Belge türü" style={{ flex: '1 1 200px' }}>{DOC_TYPES.map(t => <option key={t.code} value={t.code}>{t.label}</option>)}</select><button className="btn">Değiştir</button></div>
+          </ActionForm></div>}
         {d.ai_data?.notes && <div className="amsg o" style={{ marginTop: 12 }}>Yapay zekâ notu: {String(d.ai_data.notes)}</div>}
         {aiProvider() === 'mock' && <p className="note">Sistem şu an test modunda: yalnızca örnek belgeler okunur.</p>}
       </div>

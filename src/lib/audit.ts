@@ -28,7 +28,7 @@ export const ACTION_LABELS: Record<string, string> = {
   aktarim_yapildi: 'Eski kayıtlar aktarıldı',
   yedek_indirildi: 'Tam yedek indirildi',
   ornek_veriler_silindi: 'Örnek (test) veriler silindi',
-  belge_onaylandi: 'Belge onaylı referans olarak işaretlendi', belge_onayi_kaldirildi: 'Belgenin onaylı referans işareti kaldırıldı',
+  belge_onaylandi: 'Belge onaylı referans olarak işaretlendi', belge_turu_degisti: 'Belge türü değiştirildi', belge_onayi_kaldirildi: 'Belgenin onaylı referans işareti kaldırıldı',
 };
 
 export async function audit(action: string, o: { userId?: string | null; email?: string | null; detail?: Record<string, unknown>; ip?: string | null; ua?: string | null } = {}) {

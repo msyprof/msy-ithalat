@@ -96,15 +96,15 @@ export async function editExtracted(_: AState, fd: FormData): Promise<AState> {
   return { ok: changed.length ? `${changed.length} alan düzeltildi.` : 'Değişiklik yok.' };
 }
 
-/** CE Uygunluk Beyanını "onaylı referans" yapar: aynı tedarikçiden gelen yeni beyanlar bununla karşılaştırılır. */
+/** Uygunluk Beyanını (Declaration) "onaylı referans" yapar: aynı tedarikçiden gelen yeni beyanlar bununla karşılaştırılır. */
 export async function approveDoc(_: AState, fd: FormData): Promise<AState> {
   const c = await ctx('belge');
   const id = s(fd, 'id', 40);
-  const r = await sql`update documents set approved_at = now(), approved_by = ${c.me.id} where id = ${id} and doc_type = 'CE' and ai_status = 'okundu' and deleted_at is null returning original_name`;
-  if (!r.length) return { error: 'Yalnızca okunmuş CE Uygunluk Beyanı onaylanabilir.' };
+  const r = await sql`update documents set approved_at = now(), approved_by = ${c.me.id} where id = ${id} and doc_type = 'UB' and ai_status = 'okundu' and deleted_at is null returning original_name`;
+  if (!r.length) return { error: 'Yalnızca okunmuş Uygunluk Beyanı (Declaration) onaylanabilir.' };
   await c.log('belge_onaylandi', { belge: id, ad: r[0].original_name });
   revalidatePath(`/belgeler/${id}`);
-  return { ok: 'Onaylı referans olarak işaretlendi. Aynı model(ler) için gelecek yeni CE beyanları bununla karşılaştırılacak.' };
+  return { ok: 'Onaylı referans olarak işaretlendi. Aynı model(ler) için gelecek yeni uygunluk beyanları bununla karşılaştırılacak.' };
 }
 export async function unapproveDoc(_: AState, fd: FormData): Promise<AState> {
   const c = await ctx('belge');
@@ -113,4 +113,20 @@ export async function unapproveDoc(_: AState, fd: FormData): Promise<AState> {
   if (r.length) await c.log('belge_onayi_kaldirildi', { belge: id, ad: r[0].original_name });
   revalidatePath(`/belgeler/${id}`);
   return { ok: 'Onaylı referans işareti kaldırıldı.' };
+}
+
+/** Yanlış türle yüklenmiş belgenin türünü değiştirir ve yeni türe göre yeniden okutur. */
+export async function changeDocType(_: AState, fd: FormData): Promise<AState> {
+  const c = await ctx('belge');
+  const id = s(fd, 'id', 40), to = s(fd, 'type', 4);
+  const t = docType(to); if (!t) return { error: 'Belge türü geçersiz.' };
+  const [d] = await sql`select doc_type, mime, original_name from documents where id = ${id} and deleted_at is null`;
+  if (!d) return { error: 'Belge bulunamadı.' };
+  if (d.doc_type === to) return { ok: 'Belge zaten bu türde.' };
+  const ai = aiSupportsType(to) && aiSupportsMime(d.mime) ? 'bekliyor' : 'desteklenmiyor';
+  await sql`update documents set doc_type = ${to}, ai_status = ${ai}, ai_data = null, ai_error = null, approved_at = null, approved_by = null where id = ${id}`;
+  await c.log('belge_turu_degisti', { belge: id, ad: d.original_name, eski: d.doc_type, yeni: to });
+  if (ai === 'bekliyor') await processDocument(id);
+  revalidatePath(`/belgeler/${id}`);
+  return { ok: `Belge türü “${t.label}” olarak değiştirildi${ai === 'bekliyor' ? ' ve yeniden okundu' : ''}.` };
 }
