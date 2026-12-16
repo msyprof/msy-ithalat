@@ -6,6 +6,7 @@ import { env } from '@/lib/env';
 import { ctx, s } from '@/lib/act';
 import { uploadUrl, getRaw, delRaw, putEncrypted, sniff, MAX_UPLOAD } from '@/lib/storage';
 import { aiSupportsType, aiSupportsMime } from '@/lib/ai';
+import { processDocument } from '@/lib/docs';
 import { docType } from '@/lib/domain';
 import type { AState } from '@/components/ActionForm';
 
@@ -72,7 +73,6 @@ export async function rereadDoc(_: AState, fd: FormData): Promise<AState> {
   await ctx('belge');
   const id = s(fd, 'id', 40);
   await sql`update documents set ai_status = 'bekliyor' where id = ${id} and ai_status in ('okundu','hata')`;
-  const { processDocument } = await import('@/lib/docs');
   const r = await processDocument(id);
   revalidatePath(`/belgeler/${id}`);
   return r.error ? { error: 'Okunamadı: ' + r.error } : { ok: 'Belge yeniden okundu.' };

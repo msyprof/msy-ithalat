@@ -9,7 +9,7 @@ function make() {
   const local = /@(localhost|127\.0\.0\.1)[:/]/.test(url);
   return postgres(url, {
     ssl: local ? false : 'require',
-    max: 3,
+    max: 1,                         // sunucusuz ortam: istek başına tek bağlantı
     idle_timeout: 20,
     prepare: false,                 // Supabase bağlantı havuzu (pooler) ile uyumlu
     connection: { search_path: 'msy', application_name: 'msy-ithalat' },

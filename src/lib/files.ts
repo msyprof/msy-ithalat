@@ -1,6 +1,7 @@
 import 'server-only';
 import { sql } from './db';
 import { itemsTotal, num, paymentPlan, missingFor } from './domain';
+import { analyze } from './analysis';
 
 export type FileRow = Record<string, any>;
 
@@ -13,13 +14,12 @@ export async function loadFile(no: string) {
   if (!/^IMP-\d{4}-\d{3,}$/.test(no)) return null;
   const [f] = await sql`select f.*, s.short_name, s.name as supplier_name from import_files f join suppliers s on s.id = f.supplier_id where f.file_no = ${no}`;
   if (!f) return null;
-  const [items, docs, payments, costRows, decisions] = await Promise.all([
-    sql`select * from import_items where file_id = ${f.id} order by sort, model`,
-    sql`select id, doc_type, original_name, mime, size_bytes, sha256, uploaded_at, ai_status, ai_data, ai_confidence, ai_error, source, deleted_at from documents where file_id = ${f.id} order by uploaded_at`,
-    sql`select * from payments where file_id = ${f.id} order by case kind when 'kapora' then 0 when 'bakiye' then 1 else 2 end, due_date nulls last`,
-    sql`select * from import_costs where file_id = ${f.id}`,
-    sql`select * from check_decisions where file_id = ${f.id}`,
-  ]);
+  // Sorgular sırayla çalışır: sunucusuz ortamda tek bağlantı yeterli ve daha güvenilir.
+  const items = await sql`select * from import_items where file_id = ${f.id} order by sort, model`;
+  const docs = await sql`select id, doc_type, original_name, mime, size_bytes, sha256, uploaded_at, ai_status, ai_data, ai_confidence, ai_error, source, deleted_at from documents where file_id = ${f.id} order by uploaded_at`;
+  const payments = await sql`select * from payments where file_id = ${f.id} order by case kind when 'kapora' then 0 when 'bakiye' then 1 else 2 end, due_date nulls last`;
+  const costRows = await sql`select * from import_costs where file_id = ${f.id}`;
+  const decisions = await sql`select * from check_decisions where file_id = ${f.id}`;
   const live = docs.filter(d => !d.deleted_at);
   const have = new Set(live.map(d => d.doc_type as string));
   return { f, items, docs: live, trash: docs.filter(d => d.deleted_at), payments, cost: costRows[0] ?? null, decisions, have, total: itemsTotal(items as never), missing: missingFor(f.status, have) };
@@ -44,14 +44,11 @@ export async function syncPlan(fileId: string) {
 
 /** Tüm dosyaları kontrolleriyle birlikte yükler (panel, kontrol ve uygunluk ekranları için). Yılda ~10 dosya için yeterince hızlı. */
 export async function loadAll() {
-  const [files, items, docs, pays, decs] = await Promise.all([
-    sql`select f.*, s.short_name, s.name as supplier_name from import_files f join suppliers s on s.id = f.supplier_id order by f.file_no desc`,
-    sql`select * from import_items order by sort`,
-    sql`select id, file_id, doc_type, original_name, uploaded_at, ai_status, ai_data, deleted_at from documents where deleted_at is null`,
-    sql`select * from payments`,
-    sql`select * from check_decisions`,
-  ]);
-  const { analyze } = await import('./analysis');
+  const files = await sql`select f.*, s.short_name, s.name as supplier_name from import_files f join suppliers s on s.id = f.supplier_id order by f.file_no desc`;
+  const items = await sql`select * from import_items order by sort`;
+  const docs = await sql`select id, file_id, doc_type, original_name, uploaded_at, ai_status, ai_data, deleted_at from documents where deleted_at is null`;
+  const pays = await sql`select * from payments`;
+  const decs = await sql`select * from check_decisions`;
   return files.map(f => {
     const it = items.filter(i => i.file_id === f.id), dc = docs.filter(d => d.file_id === f.id), py = pays.filter(p => p.file_id === f.id);
     const have = new Set(dc.map(d => d.doc_type as string));
