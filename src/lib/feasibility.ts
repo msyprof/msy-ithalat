@@ -100,25 +100,35 @@ export async function obligationsFor(code: string, name: string, specs: string, 
     const tools = [{ type: 'web_search_20250305', name: 'web_search', max_uses: 5, allowed_domains: ['resmigazete.gov.tr', 'ticaret.gov.tr', 'tse.org.tr', 'mevzuat.gov.tr', 'sanayi.gov.tr', 'csb.gov.tr', 'tareks.ticaret.gov.tr'] }];
     // Web araması uzun sürerse API "pause_turn" ile durur; konuşmayı sürdürerek tamamlatırız (en fazla 4 tur)
     const msgs: { role: string; content: unknown }[] = [{ role: 'user', content: [{ type: 'text', text: q }] }];
-    let r: Awaited<ReturnType<typeof claudeMessages>> | null = null; const allContent: Record<string, unknown>[] = []; let allText = '';
+    let searchErr = ''; let r: Awaited<ReturnType<typeof claudeMessages>> | null = null; const allContent: Record<string, unknown>[] = []; let allText = '';
     for (let turn = 0; turn < 4; turn++) {
       try { r = await claudeMessages(msgs, OB_SYSTEM, 8000, { tools, timeoutMs: 170_000 }); }
-      catch (e) { const m = (e as Error).message; throw new Error(/web_search|tool/i.test(m) ? 'Yapay zekâ hesabında web araması kapalı. Anthropic Console > Settings > Privacy bölümünden “Web search” açılmalı. (' + m.slice(0, 120) + ')' : m); }
+      catch (e) { searchErr = (e as Error).message.slice(0, 160); break; }
       allContent.push(...r.content); allText += r.text;
       if (r.stop !== 'pause_turn') break;
       msgs.push({ role: 'assistant', content: r.content });
     }
-    model = r!.model;
-    const diag = `durum: ${r!.stop || '?'}, metin: ${allText.length} karakter, blok: ${allContent.length}`;
-    r = { ...r!, text: allText, content: allContent };
+    const diag = searchErr ? `web araması hatası: ${searchErr}` : `durum: ${r?.stop || '?'}, metin: ${allText.length} karakter, blok: ${allContent.length}`;
+    r = { text: allText, content: allContent, stop: r?.stop ?? '', model: r?.model ?? '' };
+    model = r.model;
     for (const b of r.content) for (const c of ((b.citations as { url?: string; title?: string }[]) ?? [])) if (c.url && !sources.some(s => s.url === c.url)) sources.push({ url: c.url, title: String(c.title ?? c.url).slice(0, 200) });
-    let j = findItemsJson(r.text);
-    if (!j) {
+    let j = searchErr ? null : findItemsJson(r.text);
+    if (!j && !searchErr) {
       // Araştırma metnini ikinci, kısa bir çağrıyla JSON'a çevir (web araması yapılmaz)
       console.error('yukumluluk-json', diag, r.text.slice(-400));
       const fix = await callClaude([{ type: 'text', text: `Aşağıdaki araştırma notlarını YALNIZCA şu JSON biçimine çevir, başka hiçbir şey yazma: {"items":[{"title":string,"status":"zorunlu"|"kontrol"|"yok","detail":string,"source":string,"url":string}],"summary":string}\n\nNotlar:\n${(r.text || '(metin yok)').slice(-12000)}\n\nOkunan kaynaklar:\n${r.content.flatMap(b => Array.isArray(b.content) ? (b.content as { title?: string; url?: string }[]).map(x => `- ${x.title ?? ''} ${x.url ?? ''}`) : []).slice(0, 25).join('\n')}` }], OB_SYSTEM, 3000);
       j = findItemsJson(fix.text);
-      if (!j) throw new Error(`Araştırma sonucu okunamadı (${diag}). “Yeniden araştır” ile tekrar deneyin.`);
+    }
+    {
+      if (!j) {
+        // Son çare: web araması olmadan, genel mevzuat bilgisiyle liste üret ve bunu açıkça belirt
+        console.error('yukumluluk-yedek', diag);
+        const fb = await callClaude([{ type: 'text', text: q }], OB_SYSTEM, 3000);
+        j = findItemsJson(fb.text); model = fb.model;
+        if (!j) throw new Error(`Araştırma sonucu okunamadı (${diag}). “Yeniden araştır” ile tekrar deneyin.`);
+        j.summary = `UYARI: Bu sefer resmî sitelerde arama yapılamadı (${diag}); liste yapay zekânın genel mevzuat bilgisine dayanıyor, müşavirinizle mutlaka kontrol edin. ` + (j.summary ?? '');
+        sources = [];
+      }
     }
     items = (j.items ?? []).slice(0, 15).map(x => ({ title: String(x.title ?? '').slice(0, 160), status: (['zorunlu', 'kontrol', 'yok'].includes(x.status) ? x.status : 'kontrol') as Obligation['status'], detail: String(x.detail ?? '').slice(0, 600), source: String(x.source ?? '').slice(0, 300), url: /^https:\/\/([a-z0-9-]+\.)*(gov\.tr|tse\.org\.tr)\//i.test(String(x.url ?? '')) ? String(x.url) : undefined }));
     summary = String(j.summary ?? '').slice(0, 800);
