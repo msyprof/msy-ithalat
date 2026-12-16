@@ -1,13 +1,14 @@
 'use client';
 import { useState } from 'react';
 import { fmtUsd, fmtNum } from '@/lib/domain';
+import { parseNum } from '@/lib/num';
 
 export type ItemRow = { model: string; description: string; qty: string; unit_price: string; gtip: string; unit_weight_kg: string; needs_cert?: boolean };
 type Prod = { model: string; description: string; gtip: string | null; unit_weight_kg: string | null };
 const blank: ItemRow = { model: '', description: '', qty: '', unit_price: '', gtip: '', unit_weight_kg: '', needs_cert: true };
 // Açıklamada yedek parça / aksesuar geçiyorsa sertifika kontrolü varsayılan olarak kapalı gelir (elle değiştirilebilir).
 const looksSpare = (t: string) => /spare|parts?\b|yedek|par[çc]a|accessor|aksesuar/i.test(t);
-const n = (v: string) => Number(String(v).replace(',', '.')) || 0;
+const n = (v: string) => parseNum(v) || 0;
 
 export default function ItemsEditor({ initial, products }: { initial?: ItemRow[]; products: Prod[] }) {
   const [rows, setRows] = useState<ItemRow[]>(initial?.length ? initial : [{ ...blank }]);

@@ -1,7 +1,7 @@
 // Sertifika ve etiket kontrolü (Aşama 7). Yapay zekâ okur; kurallar burada.
 type AnyRec = Record<string, any>;
 export type CItem = { doc: string; label: string; status: 'ok' | 'bad' | 'warn'; note: string };
-const normModel = (m: unknown) => String(m ?? '').toUpperCase().replace(/[\s_]/g, '');
+const normModel = (m: unknown) => String(m ?? '').toUpperCase().replace(/[\s_]/g, '').replace(/^MSY-?(?=[0-9A-Z])/, '');
 const words = (s: unknown) => new Set(String(s ?? '').toUpperCase().replace(/CO\.?|LTD\.?|LIMITED|COMPANY|CORP\.?|INC\.?|GROUP|TRADING|INDUSTRY|INDUSTRIAL|TECHNOLOGY|MANUFACTUR\w*|[,.()&]/g, ' ').split(/\s+/).filter(w => w.length >= 3));
 
 export function checkCertificate(cert: AnyRec, models: string[], supplierName: string, todayIso: string, opts: { skipModels?: boolean; doc?: string; skipDirs?: boolean } = {}): CItem[] {
@@ -31,11 +31,18 @@ export function checkCertificate(cert: AnyRec, models: string[], supplierName: s
   return out;
 }
 
-export function checkLabel(l: AnyRec, models: string[]): CItem[] {
-  const doc = l.label_type === 'koli' ? 'Koli etiketi' : 'Ürün etiketi';
+export function checkLabel(l: AnyRec, models: string[], items: AnyRec[] = []): CItem[] {
+  // Hangi modelin etiketi olduğu her satırda görünsün: "Ürün etiketi · 8520"
+  const lm = l.model ? String(l.model).trim() : '';
+  const doc = (l.label_type === 'koli' ? 'Koli etiketi' : 'Ürün etiketi') + ' · ' + (lm || 'model okunamadı');
+  const hit = items.find(i => normModel(i.model) === normModel(lm));
+  const detail = [l.brand && `Marka: ${l.brand}`, l.voltage && `Voltaj: ${l.voltage}`, l.power_or_speed && `Güç/devir: ${l.power_or_speed}`, l.made_in && `Menşe: ${l.made_in}`, l.qty_in_carton && `Kolide: ${l.qty_in_carton} adet`, l.gross_weight_kg && `Brüt: ${l.gross_weight_kg} kg`].filter(Boolean).join(' · ');
   const b = (k: string, lbl: string, warnOnly = false): CItem => ({ doc, label: lbl, status: l[k] ? 'ok' : warnOnly ? 'warn' : 'bad', note: l[k] ? 'Var' : 'Görünmüyor' });
   const out: CItem[] = [];
-  if (l.model) out.push({ doc, label: 'Model', status: models.map(normModel).includes(normModel(l.model)) ? 'ok' : 'bad', note: models.map(normModel).includes(normModel(l.model)) ? l.model : `Etiketteki model (${l.model}) dosyadaki modeller arasında yok.` });
+  const okModel = !!lm && models.map(normModel).includes(normModel(lm));
+  out.push({ doc, label: 'Model', status: !lm ? 'bad' : okModel ? 'ok' : 'bad',
+    note: !lm ? 'Etikette model yazısı okunamadı. Model numarası etikette açıkça yazmalı.'
+      : (okModel ? `Etikette: ${lm}${hit?.description ? ` → dosyadaki kalem: ${hit.description}` : ''}` : `Etiketteki model (${lm}) dosyadaki modeller arasında yok. Dosyadakiler: ${models.join(', ') || '—'}`) + (detail ? ` · ${detail}` : '') });
   out.push(b('ce_mark', 'CE işareti'));
   if (l.label_type !== 'koli') out.push(b('weee_mark', 'WEEE işareti (çöp kutusu)'));
   // Koli etiketinde ithalatçı, üretici ve parti/seri bilgisi aranmaz (yalnızca ürün etiketinde).

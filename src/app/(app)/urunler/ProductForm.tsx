@@ -14,7 +14,7 @@ export default function ProductForm({ p = {}, suppliers }: { p?: Record<string, 
       <div><label htmlFor="supplier_id">Tedarikçi</label><select id="supplier_id" name="supplier_id" className="fi" defaultValue={String(p.supplier_id ?? '')}><option value="">—</option>{suppliers.map(s => <option key={s.id} value={s.id}>{s.short_name}</option>)}</select></div>
       {f('gtip', 'GTİP')}
       {f('description', 'Açıklama', { req: true, full: true })}
-      {f('unit_weight_kg', 'Birim brüt ağırlık (kg)', { type: 'number', step: '0.001' })}{f('units_per_carton', 'Koli içi adet', { type: 'number', step: '1' })}
+      {f('unit_weight_kg', 'Birim brüt ağırlık (kg) · ör. 6,5')}{f('units_per_carton', 'Koli içi adet', { type: 'number', step: '1' })}
       <fieldset className="full" style={{ border: '1px solid var(--ln)', borderRadius: 6, padding: '10px 14px' }}><legend style={{ padding: '0 6px', fontWeight: 600 }}>Zorunlu direktifler (uygunluk beyanında bulunması gerekenler)</legend>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(260px,1fr))', gap: '6px 14px' }}>{COMMON_DIRECTIVES.map(d => <label key={d.key} style={{ display: 'flex', gap: 8, alignItems: 'center', fontWeight: 400 }}><input type="checkbox" name="dir" value={d.key} defaultChecked={has(d.key)} />{d.label}</label>)}</div>
         <label htmlFor="dir_other" style={{ marginTop: 10 }}>Diğer (virgülle ayırın)</label><input id="dir_other" name="dir_other" className="fi" defaultValue={other} placeholder="ör. 2009/125/EC" />

@@ -7,7 +7,7 @@ import type { AState } from '@/components/ActionForm';
 export async function savePayment(_: AState, fd: FormData): Promise<AState> {
   const c = await ctx('odeme');
   const id = s(fd, 'id', 40), no = s(fd, 'no', 20);
-  const amount = sn(fd, 'amount');
+  const amount = sn(fd, 'amount', true);
   if (amount === null || !(amount >= 0)) return { error: 'Tutar geçersiz.' };
   const paid = fd.get('paid') === '1';
   const paid_at = paid ? (sd(fd, 'paid_at') ?? new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul' }).format(new Date())) : null;

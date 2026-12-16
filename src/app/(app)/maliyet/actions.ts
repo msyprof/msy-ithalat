@@ -11,7 +11,7 @@ export async function saveCosts(_: AState, fd: FormData): Promise<AState> {
   if (!f) return { error: 'Dosya bulunamadı.' };
   const keys = ['freight_usd', 'insurance_usd', 'bank_usd', 'fx_rate', 'duty_try', 'broker_try', 'transport_try', 'other_try'] as const;
   const v: Record<string, unknown> = {};
-  for (const k of keys) { const x = sn(fd, k) ?? 0; if (!(x >= 0) || x > 1e12) return { error: 'Tutarlar sıfır veya pozitif sayı olmalı.' }; v[k] = x; }
+  for (const k of keys) { const x = sn(fd, k, k !== 'fx_rate') ?? 0; if (!(x >= 0) || x > 1e12) return { error: 'Tutarlar sıfır veya pozitif sayı olmalı.' }; v[k] = x; }
   const m = s(fd, 'alloc_method', 10); v.alloc_method = ['deger', 'agirlik', 'adet'].includes(m) ? m : 'deger';
   v.is_final = fd.get('is_final') === '1';
   v.updated_at = sql`now()`;

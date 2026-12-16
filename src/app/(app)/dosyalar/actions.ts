@@ -1,4 +1,5 @@
 'use server';
+import { parseNum } from '@/lib/num';
 import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import { sql } from '@/lib/db';
@@ -12,10 +13,10 @@ function parseItems(raw: string): { items?: { model: string; description: string
   let arr: In[];
   try { arr = JSON.parse(raw || '[]'); } catch { return { error: 'Kalemler okunamadı.' }; }
   if (!Array.isArray(arr) || arr.length > 200) return { error: 'Kalem listesi geçersiz.' };
-  const n = (v: string) => { const x = Number(String(v ?? '').replace(/\s/g, '').replace(',', '.')); return Number.isFinite(x) ? x : NaN; };
+  const n = (v: string, money = false) => { const x = parseNum(v, { money }); return x === null ? NaN : x; };
   const out = [];
   for (const [i, r] of arr.entries()) {
-    const qty = n(r.qty), price = n(r.unit_price), kg = r.unit_weight_kg ? n(r.unit_weight_kg) : null;
+    const qty = n(r.qty, true), price = n(r.unit_price), kg = r.unit_weight_kg ? n(r.unit_weight_kg) : null;
     if (!r.model?.trim()) continue;
     if (!Number.isInteger(qty) || qty <= 0) return { error: `${r.model}: adet pozitif tam sayı olmalı.` };
     if (!(price >= 0)) return { error: `${r.model}: birim fiyat geçersiz.` };
