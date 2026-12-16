@@ -13,7 +13,7 @@ export default async function Page({ params }: { params: Promise<{ no: string }>
   const { f, items, docs, payments, cost, decisions, total, missing } = d;
   const A = analyze(f, items, docs, payments, decisions);
   const c: Record<string, any> = cost ?? {};
-  const r = landedCost(items.map(i => ({ model: i.model, qty: num(i.qty), unit_price: num(i.unit_price), unit_weight_kg: num(i.unit_weight_kg) })),
+  const r = landedCost(items.map(i => ({ model: i.model, qty: num(i.qty), unit_price: num(i.unit_price), unit_weight_kg: num(i.unit_weight_kg) || num(i.prod_kg) })),
     costInput(c));
   return (<div style={{ maxWidth: 900, margin: '0 auto', padding: 28, background: '#fff', minHeight: '100vh' }}>
     <div className="noprint" style={{ marginBottom: 16 }}><PrintButton /></div>

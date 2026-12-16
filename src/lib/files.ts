@@ -17,7 +17,7 @@ export async function loadFile(no: string) {
   const [r] = await sql`
     with f as (select f.*, s.short_name, s.name as supplier_name from import_files f join suppliers s on s.id = f.supplier_id where f.file_no = ${no})
     select (select row_to_json(f) from f) as f,
-      (select coalesce(json_agg(i order by i.sort, i.model), '[]') from import_items i where i.file_id = (select id from f)) as items,
+      (select coalesce(json_agg(to_jsonb(i) || jsonb_build_object('prod_kg', p.unit_weight_kg) order by i.sort, i.model), '[]') from import_items i left join products p on upper(p.model) = upper(i.model) where i.file_id = (select id from f)) as items,
       (select coalesce(json_agg(d order by d.uploaded_at), '[]') from (select id, doc_type, original_name, mime, size_bytes, sha256, uploaded_at, ai_status, ai_data, ai_confidence, ai_error, source, deleted_at, approved_at from documents where file_id = (select id from f)) d) as docs,
       (select coalesce(json_agg(a), '[]') from (select d.id, d.original_name, d.ai_data, d.approved_at, f2.file_no from documents d join import_files f2 on f2.id = d.file_id
         where f2.supplier_id = (select supplier_id from f) and d.doc_type = 'UB' and d.approved_at is not null and d.deleted_at is null and d.ai_data is not null order by d.approved_at desc limit 5) a) as approved_ce,

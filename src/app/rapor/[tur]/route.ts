@@ -22,7 +22,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ tur: str
     body = csv(['Dosya no', 'Tedarikçi', 'Tür', 'Tutar', 'Para birimi', 'Vade', 'Ödeme tarihi', 'Banka ref.', 'Açıklama'], r.map(p => [p.file_no, p.short_name, p.kind, num(p.amount), p.currency, p.due_date, p.paid_at, p.bank_ref, p.notes]));
   } else if (tur === 'maliyet' && can(user.role, 'maliyet')) {
     const files = await sql`select f.id, f.file_no, s.short_name, c.* from import_files f join suppliers s on s.id=f.supplier_id left join import_costs c on c.file_id=f.id order by f.file_no`;
-    const items = await sql`select * from import_items`;
+    const items = await sql`select i.*, coalesce(i.unit_weight_kg, p.unit_weight_kg) as unit_weight_kg from import_items i left join products p on upper(p.model) = upper(i.model)`;
     const rows: unknown[][] = [];
     for (const f of files) {
       const it = items.filter(i => i.file_id === f.id).map(i => ({ model: i.model, qty: num(i.qty), unit_price: num(i.unit_price), unit_weight_kg: num(i.unit_weight_kg) }));

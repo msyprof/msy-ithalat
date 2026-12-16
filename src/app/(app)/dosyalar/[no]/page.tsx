@@ -176,7 +176,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
     <p className="note">Müşavir sisteme girmez. Beyanname ve vergi dekontunu Belgeler sekmesinden siz yüklersiniz; vergi tutarlarını Maliyet sekmesine girersiniz.</p></div>);
 
   if (tab === 'maliyet') body = (<div className="card"><h2>Geliş maliyeti {cost?.is_final ? <span className="pill ok">Kesin</span> : <span className="pill w">Tahmini</span>}</h2>
-    <CostForm no={no} isFinal={!!cost?.is_final} items={items.map(i => ({ model: i.model, qty: num(i.qty), unit_price: num(i.unit_price), unit_weight_kg: num(i.unit_weight_kg) }))}
+    <CostForm no={no} isFinal={!!cost?.is_final} items={items.map(i => ({ model: i.model, qty: num(i.qty), unit_price: num(i.unit_price), unit_weight_kg: num(i.unit_weight_kg) || num(i.prod_kg) }))}
       init={costInput(cost as never)} saved={!!cost} />
     <div style={{ marginTop: 12 }}><a className="btn" href={`/rapor/dosya/${no}`} target="_blank" rel="noopener">Yazdırılabilir dosya raporu</a></div></div>);
 

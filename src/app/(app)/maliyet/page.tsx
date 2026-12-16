@@ -7,7 +7,7 @@ import { landedCost, costInput, fmtUsd, fmtNum, num } from '@/lib/domain';
 export default async function Page() {
   await requireUser('maliyet');
   const files = await sql`select f.id, f.file_no, f.title, f.status, s.short_name, c.* from import_files f join suppliers s on s.id = f.supplier_id left join import_costs c on c.file_id = f.id order by f.file_no desc`;
-  const items = await sql`select file_id, model, qty, unit_price, unit_weight_kg from import_items`;
+  const items = await sql`select i.file_id, i.model, i.qty, i.unit_price, coalesce(i.unit_weight_kg, p.unit_weight_kg) as unit_weight_kg from import_items i left join products p on upper(p.model) = upper(i.model)`;
   const rows = files.map(f => {
     const it = items.filter(i => i.file_id === f.id).map(i => ({ model: i.model, qty: num(i.qty), unit_price: num(i.unit_price), unit_weight_kg: num(i.unit_weight_kg) }));
     const r = landedCost(it, costInput(f));
