@@ -32,7 +32,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ t
       <p className="sml muted" style={{ marginTop: -4 }}>Maliyet fizibilitesindeki gümrük vergisi ve ilave gümrük vergisi oranları bu resmî tablolardan alınır. Bakanlık tabloları yıl içinde günceller; güncellendiğinde yenisini yükleyin.</p>
       {(['rejim', 'igv'] as const).map(k => { const d = ds(k); return <div key={k} style={{ borderTop: '1px solid var(--ln)', paddingTop: 8, marginTop: 8 }}>
         <div className="sml"><b>{k === 'rejim' ? 'Gümrük vergisi · İthalat Rejimi Kararı ekli listeler' : 'İlave gümrük vergisi · İGV Kararı tabloları'}</b>{d ? <> — {d.name} · {Number(d.row_count).toLocaleString('tr-TR')} GTİP · {new Date(d.loaded_at).toLocaleDateString('tr-TR')}</> : <span style={{ color: 'var(--rk)' }}> — yüklenmedi</span>}</div>
-        <TariffUpload kind={k} startOpen={!d} label={d ? 'Güncel tabloyu yükle' : 'Yükleme adımları'} suggest={k === 'rejim' ? `İthalat Rejimi ${new Date().getFullYear()}` : `İGV ${new Date().getFullYear()}`} /></div>; })}
+        <TariffUpload kind={k} startOpen={!d} label={d ? 'Yeni tablo yayınlandığında yükle' : 'Yükleme adımları'} suggest={k === 'rejim' ? `İthalat Rejimi ${new Date().getFullYear()}` : `İGV ${new Date().getFullYear()}`} /></div>; })}
     </div>
     {ver && <div className="card" style={{ marginBottom: 16 }}><h2 id="serbest">Serbest GTİP sorgulama ve konteyner maliyet fizibilitesi</h2><FreeGtip key={sp.tekrar ?? 'yeni'} prefill={prefill} /></div>}
     {alerts.length > 0 && <div className="card" style={{ marginBottom: 16, borderLeft: '4px solid var(--red)' }}><h2><span>Tarife değişikliği uyarıları</span><span className="pill r">{alerts.length}</span></h2>

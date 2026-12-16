@@ -33,7 +33,7 @@ export default function Feasibility({ code, checkId, initial, model = '' }: { co
     if (d.fx) h.push(`Kur: TCMB döviz satış ${d.fx.date}`);
     if (d.costs.files) h.push(`Navlun ve masraflar: ${d.costs.files} geçmiş dosyanın ortalaması${d.costs.sameType ? ' (aynı konteyner tipi)' : ''}`);
     else h.push('Navlun ve masraflar: henüz geçmiş masraf kaydı yok (dosyaların Maliyet sekmesine girdikçe otomatik dolacak); şimdilik tekliflerinizi yazın.');
-    setHints(h);
+    setHints(h); if (d.errors?.length) setLoadErr('Şu bilgiler getirilemedi: ' + d.errors.join(' · '));
     setV(o => ({ ...o,
       price: o.price || num(p?.price), upc: o.upc || (p?.upc ? String(p.upc) : ''), ckg: o.ckg || num(p?.ckg, 1), dim: o.dim || (p?.dims ?? ''),
       fx: o.fx || num(d.fx?.rate, 4), fr: o.fr || num(d.costs.avgUsd?.navlun, 0), bank: o.bank || num(d.costs.avgUsd?.banka, 0) || '70',

@@ -41,8 +41,16 @@ export async function resolveAlert(fd: FormData) {
 import { dutyFor, costDefaults, obligationsFor, recognizeImage, tcmbUsd, productDefaults } from '@/lib/feasibility';
 export async function feasibilityData(code: string, container: string, model = '') {
   await ctx('gumruk');
-  const [duty, costs, fx, product] = await Promise.all([dutyFor(code), costDefaults(container), tcmbUsd(), productDefaults(model)]);
-  return { duty, costs, fx, product };
+  // Her kaynak ayrı: biri hata verirse diğerleri yine gelir; hata ekranda adıyla gösterilir
+  const errors: string[] = [];
+  const safe = async <T,>(label: string, f: () => Promise<T>, fb: T): Promise<T> => { try { return await f(); } catch (e) { console.error('fizibilite', label, e); errors.push(`${label}: ${String((e as Error).message ?? e).slice(0, 160)}`); return fb; } };
+  const [duty, costs, fx, product] = await Promise.all([
+    safe('Vergi oranları', () => dutyFor(code), { gv: null, igv: null, gvSet: null, igvSet: null }),
+    safe('Masraf geçmişi', () => costDefaults(container), { avg: {}, avgUsd: {}, files: 0, sameType: false }),
+    safe('TCMB kuru', () => tcmbUsd(), null),
+    safe('Ürün bilgisi', () => productDefaults(model), null),
+  ]);
+  return { duty, costs, fx, product, errors };
 }
 export async function researchObligations(code: string, name: string, specs: string, fresh = false) {
   const c = await ctx('gumruk');
