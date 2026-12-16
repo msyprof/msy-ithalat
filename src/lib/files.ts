@@ -1,7 +1,7 @@
 import 'server-only';
 import { sql } from './db';
 import { itemsTotal, num, paymentPlan, missingFor } from './domain';
-import { ceComplete } from './doccompare';
+import { ceComplete, prodDirMap } from './doccompare';
 import { analyze } from './analysis';
 
 export type FileRow = Record<string, any>;
@@ -21,16 +21,17 @@ export async function loadFile(no: string) {
       (select coalesce(json_agg(d order by d.uploaded_at), '[]') from (select id, doc_type, original_name, mime, size_bytes, sha256, uploaded_at, ai_status, ai_data, ai_confidence, ai_error, source, deleted_at, approved_at from documents where file_id = (select id from f)) d) as docs,
       (select coalesce(json_agg(a), '[]') from (select d.id, d.original_name, d.ai_data, d.approved_at, f2.file_no from documents d join import_files f2 on f2.id = d.file_id
         where f2.supplier_id = (select supplier_id from f) and d.doc_type = 'UB' and d.approved_at is not null and d.deleted_at is null and d.ai_data is not null order by d.approved_at desc limit 5) a) as approved_ce,
+      (select coalesce(json_agg(p), '[]') from (select model, required_directives from products where cardinality(required_directives) > 0) p) as prod_dirs,
       (select coalesce(json_agg(p order by case p.kind when 'kapora' then 0 when 'bakiye' then 1 else 2 end, p.due_date nulls last), '[]') from payments p where p.file_id = (select id from f)) as payments,
       (select row_to_json(c) from import_costs c where c.file_id = (select id from f)) as cost,
       (select coalesce(json_agg(c), '[]') from check_decisions c where c.file_id = (select id from f)) as decisions`;
   const f = r?.f as FileRow | null;
   if (!f) return null;
-  const items = r.items as FileRow[], docs = r.docs as FileRow[], payments = r.payments as FileRow[], decisions = r.decisions as FileRow[], approvedCe = r.approved_ce as FileRow[];
+  const items = r.items as FileRow[], docs = r.docs as FileRow[], payments = r.payments as FileRow[], decisions = r.decisions as FileRow[], approvedCe = r.approved_ce as FileRow[], prodDirs = prodDirMap(r.prod_dirs as never);
   const live = docs.filter(d => !d.deleted_at);
   const have = new Set(live.map(d => d.doc_type as string));
   if (have.has('UB') && !ceComplete(items, live)) have.delete('UB');   // Uygunluk beyanı ürün bazında: her sertifikalı model kapsanmalı
-  return { f, items, docs: live, trash: docs.filter(d => d.deleted_at), payments, cost: (r.cost as FileRow | null) ?? null, decisions, approvedCe, have, total: itemsTotal(items as never), missing: missingFor(f.status, have) };
+  return { f, items, docs: live, trash: docs.filter(d => d.deleted_at), payments, cost: (r.cost as FileRow | null) ?? null, decisions, approvedCe, prodDirs, have, total: itemsTotal(items as never), missing: missingFor(f.status, have) };
 }
 
 /** Ödenmemiş kapora/bakiye tutarlarını ve vadelerini güncel toplam ve tarihlere göre yeniler. */
@@ -58,12 +59,14 @@ export async function loadAll() {
       (select coalesce(json_agg(i order by i.sort), '[]') from import_items i) as items,
       (select coalesce(json_agg(d), '[]') from (select id, file_id, doc_type, original_name, uploaded_at, ai_status, ai_data, deleted_at from documents where deleted_at is null) d) as docs,
       (select coalesce(json_agg(p), '[]') from payments p) as pays,
-      (select coalesce(json_agg(c), '[]') from check_decisions c) as decs`;
-  const files = r.files as FileRow[], items = r.items as FileRow[], docs = r.docs as FileRow[], pays = r.pays as FileRow[], decs = r.decs as FileRow[];
+      (select coalesce(json_agg(c), '[]') from check_decisions c) as decs,
+      (select coalesce(json_agg(a), '[]') from (select d.id, d.original_name, d.ai_data, d.approved_at, f2.file_no, f2.supplier_id from documents d join import_files f2 on f2.id = d.file_id where d.doc_type = 'UB' and d.approved_at is not null and d.deleted_at is null and d.ai_data is not null order by d.approved_at desc) a) as approved,
+      (select coalesce(json_agg(p), '[]') from (select model, required_directives from products where cardinality(required_directives) > 0) p) as prod_dirs`;
+  const files = r.files as FileRow[], items = r.items as FileRow[], docs = r.docs as FileRow[], pays = r.pays as FileRow[], decs = r.decs as FileRow[], approved = r.approved as FileRow[], prodDirs = prodDirMap(r.prod_dirs as never);
   return files.map(f => {
     const it = items.filter(i => i.file_id === f.id), dc = docs.filter(d => d.file_id === f.id), py = pays.filter(p => p.file_id === f.id);
     const have = new Set(dc.map(d => d.doc_type as string));
     if (have.has('UB') && !ceComplete(it, dc)) have.delete('UB');
-    return { f, items: it, docs: dc, payments: py, total: itemsTotal(it as never), missing: missingFor(f.status, have), A: analyze(f, it, dc, py, decs.filter(d => d.file_id === f.id)) };
+    return { f, items: it, docs: dc, payments: py, total: itemsTotal(it as never), missing: missingFor(f.status, have), A: analyze(f, it, dc, py, decs.filter(d => d.file_id === f.id), approved.filter(a => a.supplier_id === f.supplier_id), prodDirs) };
   });
 }

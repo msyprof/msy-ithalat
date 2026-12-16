@@ -28,14 +28,14 @@ export default async function Page({ params, searchParams }: { params: Promise<{
   const { no } = await params; const sp = await searchParams;
   const d = await loadFile(no);
   if (!d) notFound();
-  const { f, items, docs, trash, payments, cost, decisions, approvedCe, have, total, missing } = d;
+  const { f, items, docs, trash, payments, cost, decisions, approvedCe, prodDirs, have, total, missing } = d;
   const tab = TABS.some(t => t[0] === sp.sekme) ? sp.sekme! : 'ozet';
-  const A = analyze(f, items, docs, payments, decisions, approvedCe);
+  const A = analyze(f, items, docs, payments, decisions, approvedCe, prodDirs);
   // Belgeler sekmesinde her uygunluk beyanının onaylı referansa göre durumu
   const cePill = (id: string) => { const c = A.docc.find(x => x.docId === id); if (!c) return null;
     if (c.approved) return <span className="pill ok">Onaylı referans</span>;
-    if (!c.ref) return <span className="pill n">Onaylı referans yok</span>;
     const b = c.rows.filter(r => r.status === 'bad').length, w = c.rows.filter(r => r.status === 'warn').length;
+    if (!c.ref) return b ? <span className="pill r">{b} sorun · onaylı referans yok</span> : <span className="pill n">Onaylı referans yok</span>;
     return b ? <span className="pill r">Onaylıya göre {b} sorun</span> : w ? <span className="pill w">Onaylıya göre {w} değişiklik</span> : <span className="pill ok">Onaylıyla aynı</span>; };
   const nextMissing = f.status < 6 ? missingFor(f.status + 1, have).filter(x => !missing.includes(x)) : [];
   const paid = payments.filter(p => p.paid_at).reduce((s, p) => s + num(p.amount), 0);
@@ -43,7 +43,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
   const prods = tab === 'kalemler' ? await sql<{ model: string; description: string; gtip: string | null; unit_weight_kg: string | null }[]>`select model, description, gtip, unit_weight_kg::text from products order by model` : [];
   const logs = tab === 'gecmis' ? await sql`select at, action, detail, user_email from audit_log where detail->>'dosya' = ${no} order by at desc limit 200` : [];
   const cv = f.container_no ? containerValid(f.container_no) : null;
-  const badCount = A.open.length + A.certBad.length + A.labelBad.length;
+  const badCount = A.open.length + A.certBad.length + A.labelBad.length + A.declBad.length;
 
   let body: React.ReactNode = null;
   if (tab === 'ozet') body = (<div className="g2">

@@ -1,3 +1,4 @@
+import { dirKey } from './directives';
 // Uygunluk Beyanı (Declaration of Conformity, belge türü UB): yeni beyanı, aynı tedarikçinin en son "onaylı referans" beyanıyla karşılaştırır.
 type AnyRec = Record<string, any>;
 export type DRow = { label: string; status: 'ok' | 'warn' | 'bad'; note: string };
@@ -6,7 +7,6 @@ const txt = (v: unknown) => String(v ?? '').toUpperCase().replace(/[^A-Z0-9ÇĞ�
 const model = (m: unknown) => String(m ?? '').toUpperCase().replace(/[\s_]/g, '').replace(/^MSY-?(?=[0-9A-Z])/, '');
 const list = (v: unknown): string[] => Array.isArray(v) ? v.map(x => String(x ?? '').trim()).filter(Boolean) : v ? [String(v).trim()] : [];
 // "2006/42/EC", "Directive 2014/30/EU", "(EU) 2015/863" → "2006/42"
-const dirKey = (d: string) => d.match(/(\d{4})\s*\/\s*(\d{1,4})/)?.slice(1, 3).join('/') ?? txt(d);
 // "EN 62841-1:2015+A11:2022" → aile "EN62841-1", sürüm "2015+A11:2022"
 const stdParts = (s: string) => { const u = s.toUpperCase().replace(/\s+/g, ''); const i = u.indexOf(':'); return { fam: i > 0 ? u.slice(0, i) : u, ver: i > 0 ? u.slice(i + 1) : '' }; };
 const join = (a: string[]) => a.join(', ');
@@ -85,19 +85,33 @@ function refFor(ce: AnyRec, approved: AnyRec[]) {
   return best;
 }
 
+/** Ürün kartında tanımlı zorunlu direktiflerin beyanda olup olmadığı (onaylı referanstan bağımsız). */
+function requiredRow(ce: AnyRec, fileModels: string[], prodDirs: Record<string, string[]>): DRow | null {
+  const mine = new Set(modelsOf(ce.ai_data)); const inFile = fileModels.map(model).filter(m => mine.has(m));
+  const need = new Map<string, { d: string; models: string[] }>();
+  for (const m of inFile) for (const d of prodDirs[m] ?? []) { const k = dirKey(d); const e = need.get(k) ?? { d, models: [] }; e.models.push(m); need.set(k, e); }
+  if (!need.size) return null;
+  const have = new Set(list(ce.ai_data?.directives).map(dirKey));
+  const miss = [...need.entries()].filter(([k]) => !have.has(k));
+  return miss.length ? { label: 'Zorunlu direktifler', status: 'bad', note: `Ürün kartında zorunlu olarak tanımlı ama beyanda olmayan: ${miss.map(([, v]) => `${v.d} (${v.models.join(', ')})`).join('; ')}.` }
+    : { label: 'Zorunlu direktifler', status: 'ok', note: `Ürün kartındaki ${need.size} zorunlu direktifin hepsi beyanda var.` };
+}
+
 /** Dosyadaki her okunmuş uygunluk beyanını, tedarikçinin onaylı beyanlarından en uygun olanıyla karşılaştırır. */
-export function ceCompareAll(docs: AnyRec[], approved: AnyRec[], fileModels: string[]): DocCompare[] {
+export function ceCompareAll(docs: AnyRec[], approved: AnyRec[], fileModels: string[], prodDirs: Record<string, string[]> = {}): DocCompare[] {
   return docs.filter(d => d.doc_type === 'UB' && d.ai_status === 'okundu' && d.ai_data && !d.deleted_at)
     .sort((a, b) => String(b.uploaded_at).localeCompare(String(a.uploaded_at)))
     .map(ce => {
       const ref = refFor(ce, approved);
       return { docId: ce.id, name: ce.original_name, approved: !!ce.approved_at || approved.some(a => a.id === ce.id),
         ref: ref ? { id: ref.id, name: ref.original_name, file_no: ref.file_no, approved_at: ref.approved_at } : null,
-        rows: ref ? compareDoC(ref.ai_data ?? {}, ce.ai_data, fileModels) : [] };
+        rows: [requiredRow(ce, fileModels, prodDirs), ...(ref ? compareDoC(ref.ai_data ?? {}, ce.ai_data, fileModels) : [])].filter((r): r is DRow => !!r) };
     });
 }
+/** Ürün kartlarından gelen { model: direktifler } eşlemesini karşılaştırma anahtarlarına çevirir. */
+export const prodDirMap = (rows: { model: string; required_directives: string[] }[]) => Object.fromEntries(rows.map(r => [model(r.model), r.required_directives ?? []]));
 /** Tek belge sayfası için (geriye dönük ad). */
-export const ceAgainstApproved = (docs: AnyRec[], approved: AnyRec[], fileModels: string[]): DocCompare | null => ceCompareAll(docs, approved, fileModels)[0] ?? null;
+export const ceAgainstApproved = (docs: AnyRec[], approved: AnyRec[], fileModels: string[], prodDirs: Record<string, string[]> = {}): DocCompare | null => ceCompareAll(docs, approved, fileModels, prodDirs)[0] ?? null;
 
 export type CeCoverage = { model: string; doc: { id: string; name: string } | null; pending: boolean };
 /** Sertifika gerektiren her model için: bu dosyada o modeli kapsayan bir uygunluk beyanı var mı? */

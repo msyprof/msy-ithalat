@@ -6,7 +6,7 @@ import { PageHead } from '@/components/ui';
 import ActionForm from '@/components/ActionForm';
 import ExtractEditor from './ExtractEditor';
 import { rereadDoc, approveDoc, unapproveDoc, changeDocType } from '../actions';
-import { ceAgainstApproved } from '@/lib/doccompare';
+import { ceAgainstApproved, prodDirMap } from '@/lib/doccompare';
 import DocCompareView from '@/components/DocCompare';
 import { docType, fmtNum, DOC_TYPES } from '@/lib/domain';
 import { aiProvider } from '@/lib/ai';
@@ -23,7 +23,8 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
     const approved = await sql`select d2.id, d2.original_name, d2.ai_data, d2.approved_at, f2.file_no from documents d2 join import_files f2 on f2.id = d2.file_id
       where f2.supplier_id = (select supplier_id from import_files where id = ${d.file_id}) and d2.doc_type = 'UB' and d2.approved_at is not null and d2.deleted_at is null and d2.ai_data is not null order by d2.approved_at desc limit 5`;
     const models = (await sql`select model from import_items where file_id = ${d.file_id} and needs_cert`).map(r => String(r.model));
-    cmp = ceAgainstApproved([d], approved as never, models);
+    const pd = await sql`select model, required_directives from products where cardinality(required_directives) > 0`;
+    cmp = ceAgainstApproved([d], approved as never, models, prodDirMap(pd as never));
   }
   return (<>
     <PageHead title={docType(d.doc_type)?.label ?? d.doc_type} sub={<>{d.original_name} · <Link href={`/dosyalar/${d.file_no}?sekme=belgeler`}>{d.file_no}</Link></>}>

@@ -4,7 +4,7 @@ export type CItem = { doc: string; label: string; status: 'ok' | 'bad' | 'warn';
 const normModel = (m: unknown) => String(m ?? '').toUpperCase().replace(/[\s_]/g, '');
 const words = (s: unknown) => new Set(String(s ?? '').toUpperCase().replace(/CO\.?|LTD\.?|LIMITED|COMPANY|CORP\.?|INC\.?|GROUP|TRADING|INDUSTRY|INDUSTRIAL|TECHNOLOGY|MANUFACTUR\w*|[,.()&]/g, ' ').split(/\s+/).filter(w => w.length >= 3));
 
-export function checkCertificate(cert: AnyRec, models: string[], supplierName: string, todayIso: string, opts: { skipModels?: boolean; doc?: string } = {}): CItem[] {
+export function checkCertificate(cert: AnyRec, models: string[], supplierName: string, todayIso: string, opts: { skipModels?: boolean; doc?: string; skipDirs?: boolean } = {}): CItem[] {
   const out: CItem[] = []; const doc = opts.doc ?? cert.cert_kind ?? 'Sertifika';
   if (opts.skipModels) models = [];   // Uygunluk beyanı ürün bazında ayrıca kontrol edilir
   const covered = (cert.models_covered ?? []).map(normModel);
@@ -19,7 +19,8 @@ export function checkCertificate(cert: AnyRec, models: string[], supplierName: s
   if (cert.issue_date) out.push(cert.issue_date > todayIso ? { doc, label: 'Tarih', status: 'bad', note: `Belge tarihi (${cert.issue_date}) ileri bir tarih.` } : { doc, label: 'Tarih', status: 'ok', note: `Düzenleme tarihi ${cert.issue_date.split('-').reverse().join('.')}` });
   if (cert.result === 'fail') out.push({ doc, label: 'Test sonucu', status: 'bad', note: 'Rapor sonucu “başarısız” görünüyor.' });
   const st = (cert.standards ?? []).join(' ').toUpperCase(), dir = (cert.directives ?? []).join(' ');
-  if (cert.cert_kind === 'DoC' || doc === 'DoC') {
+  // Ürün kartında zorunlu direktifler tanımlıysa genel tahmin yerine o liste kullanılır (uygunluk beyanı karşılaştırmasında)
+  if ((cert.cert_kind === 'DoC' || doc === 'DoC') && !opts.skipDirs) {
     const need = [['2006/42', 'Makine (MD)'], ['2014/30', 'EMC'], ['2011/65', 'RoHS']];
     const lack = need.filter(([k]) => !dir.includes(k)).map(([, l]) => l);
     out.push({ doc, label: 'Direktifler', status: lack.length ? 'warn' : 'ok', note: lack.length ? `Beyanda şu direktif(ler) görünmüyor: ${lack.join(', ')}. Ürüne uygulanıp uygulanmadığını kontrol edin.` : 'Makine, EMC ve RoHS direktifleri beyanda var.' });
