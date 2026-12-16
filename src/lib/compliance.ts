@@ -38,9 +38,12 @@ export function checkLabel(l: AnyRec, models: string[]): CItem[] {
   if (l.model) out.push({ doc, label: 'Model', status: models.map(normModel).includes(normModel(l.model)) ? 'ok' : 'bad', note: models.map(normModel).includes(normModel(l.model)) ? l.model : `Etiketteki model (${l.model}) dosyadaki modeller arasında yok.` });
   out.push(b('ce_mark', 'CE işareti'));
   if (l.label_type !== 'koli') out.push(b('weee_mark', 'WEEE işareti (çöp kutusu)'));
-  out.push(b('importer_info', 'İthalatçı adı ve adresi'));
-  out.push(b('manufacturer_info', 'Üretici bilgisi', true));
-  out.push(b('batch_or_serial', 'Parti / seri numarası', true));
+  // Koli etiketinde ithalatçı, üretici ve parti/seri bilgisi aranmaz (yalnızca ürün etiketinde).
+  if (l.label_type !== 'koli') {
+    out.push(b('importer_info', 'İthalatçı adı ve adresi'));
+    out.push(b('manufacturer_info', 'Üretici bilgisi', true));
+    out.push(b('batch_or_serial', 'Parti / seri numarası', true));
+  }
   if (l.voltage != null || l.label_type !== 'koli') out.push({ doc, label: 'Teknik değerler (V vb.)', status: l.voltage ? 'ok' : 'warn', note: l.voltage ? String(l.voltage) : 'Görünmüyor' });
   return out;
 }
