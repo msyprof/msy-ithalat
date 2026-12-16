@@ -9,6 +9,7 @@ import { aiProvider } from '@/lib/ai';
 
 export const dynamic = 'force-dynamic';
 
+export const maxDuration = 60; // GTİP kontrolü gibi yapay zekâ işlemleri için
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const me = await requireUser();
   const mods = MODULES.filter(m => can(me.role, m.perm));

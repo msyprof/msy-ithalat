@@ -4,14 +4,14 @@ import { ctx } from '@/lib/act';
 import { checkGtip, decideGtip, type GtipCheck } from '@/lib/gtip';
 import { sql } from '@/lib/db';
 
-type In = { model: string; name: string; brand?: string; specs?: string; userCode?: string; saveSpecs?: boolean };
+type In = { model: string; name: string; brand?: string; specs?: string; userCode?: string; saveSpecs?: boolean; free?: boolean };
 export async function runGtipCheck(i: In): Promise<{ check?: GtipCheck; error?: string }> {
   const c = await ctx('urun');
   try {
     const clip = (x: unknown, n: number) => String(x ?? '').slice(0, n);
-    const inp = { model: clip(i.model, 80).trim(), name: clip(i.name, 300).trim(), brand: clip(i.brand, 80).trim(), specs: clip(i.specs, 1500).trim(), userCode: clip(i.userCode, 30) };
+    const inp = { model: clip(i.model, 80).trim() || (i.free ? 'SERBEST SORGU' : ''), name: clip(i.name, 300).trim(), brand: clip(i.brand, 80).trim(), specs: clip(i.specs, 1500).trim(), userCode: clip(i.userCode, 30) };
     // Marka ve teknik özellikler ürün kartında varsa güncellenir (GTİP'e dokunulmaz)
-    if (i.saveSpecs && (inp.brand || inp.specs)) await sql`update products set brand = coalesce(nullif(${inp.brand}, ''), brand), specs = coalesce(nullif(${inp.specs}, ''), specs) where lower(model) = lower(${inp.model})`;
+    if (i.saveSpecs && !i.free && (inp.brand || inp.specs)) await sql`update products set brand = coalesce(nullif(${inp.brand}, ''), brand), specs = coalesce(nullif(${inp.specs}, ''), specs) where lower(model) = lower(${inp.model})`;
     const check = await checkGtip(inp, c.me.id);
     await c.log('gtip_kontrol', { model: inp.model, sonuc: check.result, kod: check.user_code ?? check.suggested_code });
     return { check };

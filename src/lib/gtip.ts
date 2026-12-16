@@ -5,7 +5,7 @@ import 'server-only';
 //  - Hiçbir kod kullanıcı onayı olmadan ürüne yazılmaz (bkz. decideGtip).
 //  - Yapay zekâya yalnızca ürün adı, marka, model ve teknik özellikler gider; fiyat, tedarikçi ve belge gitmez.
 import { sql } from './db';
-import { aiProvider, callClaude, parseJson } from './ai';
+import { aiProvider, callClaude } from './ai';
 import { dotted } from './tariff-parse';
 
 export const digits = (c: unknown) => String(c ?? '').replace(/\D/g, '');
@@ -46,6 +46,27 @@ async function lineByCode(versionId: number, code: string) {
   return l ?? null;
 }
 
+/** Yapay zekâdan JSON cevap alır: kod bloğu, ön yazı veya dizi cevaplarını tolere eder; okunamazsa bir kez daha sorar. */
+async function askJson(text: string, maxTokens: number): Promise<{ j: Record<string, unknown>; model: string }> {
+  const tryParse = (t: string): Record<string, unknown> | null => {
+    const body = t.replace(/```(?:json)?/gi, '');
+    const a = body.indexOf('{'), b = body.lastIndexOf('}');
+    if (a >= 0 && b > a) { try { return JSON.parse(body.slice(a, b + 1)); } catch { /* aşağıda */ } }
+    const x = body.indexOf('['), y = body.lastIndexOf(']');
+    if (x >= 0 && y > x) { try { const arr = JSON.parse(body.slice(x, y + 1)); if (Array.isArray(arr)) return { headings: arr }; } catch { /* yok */ } }
+    return null;
+  };
+  let r = await callClaude([{ type: 'text', text }], SYSTEM, maxTokens);
+  let j = tryParse(r.text);
+  if (!j) {
+    console.error('gtip-json-1', r.text.slice(0, 300));
+    r = await callClaude([{ type: 'text', text: text + '\n\nÖNEMLİ: Cevabın YALNIZCA tek bir JSON nesnesi olsun. Açıklama yazma, kod bloğu kullanma. Metinleri kısa tut.' }], SYSTEM, maxTokens + 1500);
+    j = tryParse(r.text);
+    if (!j) { console.error('gtip-json-2', r.text.slice(0, 300)); throw new Error('Yapay zekâ cevabı okunamadı. Lütfen “Yeniden kontrol et” ile tekrar deneyin.'); }
+  }
+  return { j, model: r.model };
+}
+
 const SYSTEM = 'You are a customs tariff classification assistant for a Turkish importer of power tools, garden machinery and hardware. You classify goods in the Turkish Customs Tariff (TGTC, 12-digit GTİP, based on the Harmonized System and EU Combined Nomenclature). Apply the General Interpretative Rules (GIR 1-6). Be conservative: if the product information is not enough to decide between subheadings, say so. Answer ONLY with JSON. Write all human-readable text in Turkish.';
 const productText = (i: GtipInput) => `Ürün adı: ${i.name || '—'}\nMarka: ${i.brand || '—'}\nModel: ${i.model || '—'}\nTeknik özellikler: ${i.specs || '—'}`;
 
@@ -63,7 +84,8 @@ export async function checkGtip(input: GtipInput, userId: string): Promise<GtipC
   if (!input.model.trim() || !input.name.trim()) throw new Error('GTİP kontrolü için model ve ürün adı gerekli.');
   const user = digits(input.userCode);
   const userLine = user ? await lineByCode(v.id, user) : null;
-  const history = await historyFor(input.model);
+  const free = input.model === 'SERBEST SORGU';
+  const history = free ? [] : await historyFor(input.model);
 
   let ai: { result: string; best: string | null; alts: { code: string; fit: string; reason: string }[]; missing: string[]; reasoning: string; userOk?: boolean | null };
   let aiModelName = 'test-modu';
@@ -74,13 +96,17 @@ export async function checkGtip(input: GtipInput, userId: string): Promise<GtipC
     ai = { ...m, userOk: m.best ? user === m.best : null };
   } else {
     // 1) Olası 4 haneli pozisyonlar
-    const h = await callClaude([{ type: 'text', text: `${productText(input)}\n\nWhich 4-digit HS headings (max 4) could this product fall under? Return {"headings":["8467",...]}.` }], SYSTEM, 300);
-    const heads = new Set<string>(((parseJson(h.text).headings as unknown[]) ?? []).map(digits).filter(x => x.length === 4).slice(0, 4));
+    const h = await askJson(`${productText(input)}\n\nBu ürün hangi 4 haneli Armonize Sistem pozisyonlarına girebilir (en fazla 4)? Yalnızca şu biçimde cevap ver: {"headings":["8467","8433"]}`, 800);
+    const hs = Array.isArray(h.j.headings) ? (h.j.headings as unknown[]) : [];
+    const heads = new Set<string>(hs.map(x => digits(x).slice(0, 4)).filter(x => x.length === 4).slice(0, 4));
     if (user.length >= 4) heads.add(user.slice(0, 4));
     for (const x of history) if (x.code.length >= 4) heads.add(x.code.slice(0, 4));
     cands = await linesFor(v.id, [...heads]);
     // 2) Resmî listedeki adaylar arasından seçim
-    const list = cands.map(c => `${dotted(c.code)} | ${c.full_desc}`).join('\n');
+    // Pozisyon başlığını bir kez yaz, satırlarda tekrarlama (daha kısa ve net istem)
+    const byHead = new Map<string, Line[]>();
+    for (const c of cands) { const k = c.code.slice(0, 4); if (!byHead.has(k)) byHead.set(k, []); byHead.get(k)!.push(c); }
+    const list = [...byHead].map(([k, ls]) => { const head = ls[0].full_desc.split(' › ')[0]; return `## ${k.slice(0, 2)}.${k.slice(2)} ${head}\n` + ls.map(c => `${dotted(c.code)} | ${c.full_desc.split(' › ').slice(1).join(' › ') || c.description}`).join('\n'); }).join('\n\n');
     const hist = history.length ? history.map(x => `${dotted(x.code)} (${x.source}${x.checked ? ', önceden onaylanmış' : ', kontrol edilmemiş'})`).join('; ') : 'yok';
     const q = `${productText(input)}
 Kullanıcının girdiği GTİP: ${user ? dotted(user) + (userLine ? ` — resmî tanım: ${userLine.full_desc}` : ' — RESMÎ CETVELDE BULUNAMADI') : 'girilmedi'}
@@ -92,10 +118,10 @@ ${list || '(aday yok)'}
 Görev: Ürünü YALNIZCA yukarıdaki listedeki bir koda sınıflandır. Liste dışı kod yazma.
 Ürün bilgisi alt pozisyonlar arasında karar vermeye yetmiyorsa "insufficient": true yap ve eksik bilgileri listele.
 JSON: {"insufficient": boolean, "missing": [string], "best_code": "XXXX.XX.XX.XX.XX" | null, "user_code_ok": boolean | null, "alternatives": [{"code": string, "fit": "yuksek"|"orta"|"dusuk", "reason": string}], "reasoning": string}
-"alternatives" en fazla 3 kod; en uygun kod ilk sırada. "reason" ve "reasoning" kısa ve Türkçe; tarife tanımına ve yorum kurallarına dayansın.`;
-    const r = await callClaude([{ type: 'text', text: q }], SYSTEM, 1500);
-    aiModelName = r.model;
-    const j = parseJson(r.text) as Record<string, unknown>;
+"alternatives" en fazla 3 kod; en uygun kod ilk sırada. "reason" ve "reasoning" kısa (en fazla 2 cümle) ve Türkçe; tarife tanımına ve yorum kurallarına dayansın. Cevabın yalnızca JSON olsun.`;
+    if (!cands.length) throw new Error('Bu ürün için resmî cetvelde aday kod bulunamadı. Ürün adını ve teknik özellikleri daha açık yazıp yeniden deneyin.');
+    const { j, model: mName } = await askJson(q, 3000);
+    aiModelName = mName;
     ai = { result: j.insufficient ? 'eksik_bilgi' : 'x', best: j.best_code ? digits(j.best_code) : null,
       alts: Array.isArray(j.alternatives) ? (j.alternatives as Record<string, unknown>[]).map(a => ({ code: digits(a.code), fit: String(a.fit ?? 'orta'), reason: String(a.reason ?? '') })) : [],
       missing: Array.isArray(j.missing) ? (j.missing as unknown[]).map(String).slice(0, 6) : [], reasoning: String(j.reasoning ?? ''), userOk: typeof j.user_code_ok === 'boolean' ? j.user_code_ok : null };
@@ -116,7 +142,7 @@ JSON: {"insufficient": boolean, "missing": [string], "best_code": "XXXX.XX.XX.XX
   else result = (user === best || (ai.userOk === true && alts.some(a => a.code === user))) ? 'uyumlu' : 'uyumsuz';
   if (result === 'eksik_bilgi' && !ai.missing.length) ai.missing = ['Ürünün ne işe yaradığı, güç kaynağı (benzinli / akülü / şebeke) ve temel teknik değerler'];
 
-  const [p] = await sql`select id from products where lower(model) = lower(${input.model})`;
+  const [p] = free ? [] : await sql`select id from products where lower(model) = lower(${input.model})`;
   const row = {
     model: input.model.trim().toUpperCase().slice(0, 80), product_id: p?.id ?? null,
     input: sql.json({ name: input.name, brand: input.brand ?? '', model: input.model, specs: input.specs ?? '' } as never),
@@ -140,6 +166,7 @@ export async function decideGtip(checkId: string, decision: 'onaylandi' | 'kendi
   const [c] = await sql`select * from gtip_checks where id = ${checkId}`;
   if (!c) throw new Error('Kontrol kaydı bulunamadı.');
   if (c.decision) throw new Error('Bu kontrol için zaten karar verilmiş. Yeniden kontrol edin.');
+  if (c.model === 'SERBEST SORGU') throw new Error('Serbest sorgu bir ürüne bağlı değildir; onay için ürünü kaydedip ürün sayfasından kontrol edin.');
   const d = digits(code);
   if (decision === 'onaylandi') {
     if (c.result === 'eksik_bilgi') throw new Error('Bilgi eksik olduğu için onay verilemez. Eksik bilgileri tamamlayıp yeniden kontrol edin.');

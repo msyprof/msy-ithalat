@@ -4,6 +4,7 @@ import { sql } from '@/lib/db';
 import { PageHead, Flow, StatusPill, Empty } from '@/components/ui';
 import { CUSTOMS, fmtDate } from '@/lib/domain';
 import TariffUpload from './TariffUpload';
+import FreeGtip from './FreeGtip';
 import { dotted } from '@/lib/tariff-parse';
 import { resolveAlert } from './actions';
 const RES: Record<string, [string, string]> = { uyumlu: ['ok', 'Uyumlu'], uyumsuz: ['r', 'Uyumsuz'], oneri: ['w', 'Öneri'], eksik_bilgi: ['w', 'Bilgi eksik'], bulunamadi: ['r', 'Kod cetvelde yok'] };
@@ -22,6 +23,7 @@ export default async function Page() {
         : <p className="sml" style={{ marginTop: 0 }}>GTİP kontrolünün çalışması için resmî cetvelin bir kez yüklenmesi gerekir. Her yıl yeni cetvel yayınlandığında (genellikle 30–31 Aralık) yenisini yükleyin; kayıtlı ürünler otomatik yeniden kontrol edilir.</p>}
       <TariffUpload startOpen={!ver} label={ver ? 'Yeni yılın cetvelini yükle' : 'Yükleme adımları'} suggest={`${new Date().getMonth() === 11 && new Date().getDate() >= 25 ? new Date().getFullYear() + 1 : new Date().getFullYear()} TGTC`} />
     </div>
+    {ver && <div className="card" style={{ marginBottom: 16 }}><h2>Serbest GTİP sorgulama</h2><FreeGtip /></div>}
     {alerts.length > 0 && <div className="card" style={{ marginBottom: 16, borderLeft: '4px solid var(--red)' }}><h2><span>Tarife değişikliği uyarıları</span><span className="pill r">{alerts.length}</span></h2>
       <p className="sml muted" style={{ marginTop: -4 }}>Hiçbir kod otomatik değiştirilmedi. Ürüne girip GTİP kontrolünü yeniden çalıştırın ve onaylayın.</p>
       <div className="scroll"><table className="t"><thead><tr><th>Ürün</th><th>Kayıtlı GTİP</th><th>Durum</th><th>Ayrıntı</th><th></th></tr></thead><tbody>
