@@ -5,7 +5,8 @@ type AnyRec = Record<string, any>;
 export type Check = { key: string; group: string; label: string; values: Record<string, string>; status: 'ok' | 'bad' | 'eksik'; note?: string };
 const COLS = ['SİSTEM', 'PI', 'CI', 'PL', 'BL'] as const;
 
-const normModel = (m: unknown) => String(m ?? '').toUpperCase().replace(/[\s_]/g, '').replace(/[–—]/g, '-');
+// Tedarikçiler bazen modelin başına alıcı markasını ekler (MSY8520 = 8520); eşleştirmede bu önek yok sayılır.
+const normModel = (m: unknown) => String(m ?? '').toUpperCase().replace(/[\s_]/g, '').replace(/[–—]/g, '-').replace(/^MSY-?(?=[0-9A-Z])/, '');
 const normPort = (p: unknown) => String(p ?? '').toLowerCase().replace(/,?\s*(china|türkiye|turkey|turkiye|port|pr\.?c\.?)\b/g, '').replace(/[^a-zçğıöşü]/g, '');
 const normText = (t: unknown) => String(t ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 const fmt = (n: number, d = 0) => n.toLocaleString('tr-TR', { minimumFractionDigits: Number.isInteger(n) ? 0 : d, maximumFractionDigits: d });
