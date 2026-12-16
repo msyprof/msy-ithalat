@@ -72,7 +72,8 @@ export async function restoreDoc(_: AState, fd: FormData): Promise<AState> {
 export async function rereadDoc(_: AState, fd: FormData): Promise<AState> {
   await ctx('belge');
   const id = s(fd, 'id', 40);
-  await sql`update documents set ai_status = 'bekliyor' where id = ${id} and ai_status in ('okundu','hata')`;
+  // Yeniden okunan belgenin içeriği değişebilir: onaylı referans işareti kaldırılır, gerekirse yeniden onaylanır.
+  await sql`update documents set ai_status = 'bekliyor', approved_at = null, approved_by = null where id = ${id} and ai_status in ('okundu','hata')`;
   const r = await processDocument(id);
   revalidatePath(`/belgeler/${id}`);
   return r.error ? { error: 'Okunamadı: ' + r.error } : { ok: 'Belge yeniden okundu.' };
@@ -93,4 +94,23 @@ export async function editExtracted(_: AState, fd: FormData): Promise<AState> {
   await c.log('okunan_deger_duzeltildi', { belge: id, alanlar: changed });
   revalidatePath(`/belgeler/${id}`);
   return { ok: changed.length ? `${changed.length} alan düzeltildi.` : 'Değişiklik yok.' };
+}
+
+/** CE Uygunluk Beyanını "onaylı referans" yapar: aynı tedarikçiden gelen yeni beyanlar bununla karşılaştırılır. */
+export async function approveDoc(_: AState, fd: FormData): Promise<AState> {
+  const c = await ctx('belge');
+  const id = s(fd, 'id', 40);
+  const r = await sql`update documents set approved_at = now(), approved_by = ${c.me.id} where id = ${id} and doc_type = 'CE' and ai_status = 'okundu' and deleted_at is null returning original_name`;
+  if (!r.length) return { error: 'Yalnızca okunmuş CE Uygunluk Beyanı onaylanabilir.' };
+  await c.log('belge_onaylandi', { belge: id, ad: r[0].original_name });
+  revalidatePath(`/belgeler/${id}`);
+  return { ok: 'Onaylı referans olarak işaretlendi. Bu tedarikçiden gelecek yeni CE beyanları bununla karşılaştırılacak.' };
+}
+export async function unapproveDoc(_: AState, fd: FormData): Promise<AState> {
+  const c = await ctx('belge');
+  const id = s(fd, 'id', 40);
+  const r = await sql`update documents set approved_at = null, approved_by = null where id = ${id} and approved_at is not null returning original_name`;
+  if (r.length) await c.log('belge_onayi_kaldirildi', { belge: id, ad: r[0].original_name });
+  revalidatePath(`/belgeler/${id}`);
+  return { ok: 'Onaylı referans işareti kaldırıldı.' };
 }

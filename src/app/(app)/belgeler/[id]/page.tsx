@@ -5,7 +5,9 @@ import { sql } from '@/lib/db';
 import { PageHead } from '@/components/ui';
 import ActionForm from '@/components/ActionForm';
 import ExtractEditor from './ExtractEditor';
-import { rereadDoc } from '../actions';
+import { rereadDoc, approveDoc, unapproveDoc } from '../actions';
+import { ceAgainstApproved } from '@/lib/doccompare';
+import DocCompareView from '@/components/DocCompare';
 import { docType, fmtNum } from '@/lib/domain';
 import { aiProvider } from '@/lib/ai';
 
@@ -15,6 +17,14 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   if (!/^[0-9a-f-]{36}$/.test(id)) notFound();
   const [d] = await sql`select d.*, f.file_no from documents d join import_files f on f.id = d.file_id where d.id = ${id}`;
   if (!d) notFound();
+  // CE beyanı: tedarikçinin (bu belge dışındaki) en son onaylı beyanıyla karşılaştırma
+  let cmp = null;
+  if (d.doc_type === 'CE' && d.ai_status === 'okundu' && d.ai_data) {
+    const approved = await sql`select d2.id, d2.original_name, d2.ai_data, d2.approved_at, f2.file_no from documents d2 join import_files f2 on f2.id = d2.file_id
+      where f2.supplier_id = (select supplier_id from import_files where id = ${d.file_id}) and d2.doc_type = 'CE' and d2.approved_at is not null and d2.deleted_at is null and d2.ai_data is not null order by d2.approved_at desc limit 5`;
+    const models = (await sql`select model from import_items where file_id = ${d.file_id} and needs_cert`).map(r => String(r.model));
+    cmp = ceAgainstApproved([d], approved as never, models);
+  }
   return (<>
     <PageHead title={docType(d.doc_type)?.label ?? d.doc_type} sub={<>{d.original_name} · <Link href={`/dosyalar/${d.file_no}?sekme=belgeler`}>{d.file_no}</Link></>}>
       <a className="btn" href={`/belge/${d.id}`} target="_blank" rel="noopener">Belgeyi aç</a><a className="btn" href={`/belge/${d.id}?indir=1`}>İndir</a></PageHead>
@@ -27,6 +37,13 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
             : <p className="muted">Bu belge türü yalnızca arşivlenir.</p>) : <p className="muted">Okuma bekleniyor.</p>}
         {(d.ai_status === 'hata' || d.ai_status === 'okundu' || d.ai_status === 'bekliyor') && <div style={{ marginTop: 14 }}><ActionForm action={rereadDoc} confirm={d.ai_status === 'okundu' ? 'Yeniden okunursa elle yapılan düzeltmeler silinir. Devam edilsin mi?' : undefined}><input type="hidden" name="id" value={d.id} /><button className="btn">Yeniden oku</button></ActionForm></div>}
       </div>
+      {d.doc_type === 'CE' && d.ai_status === 'okundu' && <div className="card" style={{ gridColumn: '1 / -1', order: -1 }}>
+        <h2>Önceki onaylı CE beyanıyla karşılaştırma {d.approved_at && <span className="pill ok">Onaylı referans</span>}</h2>
+        <DocCompareView c={cmp} showDoc={false} />
+        <div style={{ marginTop: 12 }}>{d.approved_at
+          ? <ActionForm action={unapproveDoc}><input type="hidden" name="id" value={d.id} /><button className="btn">Onaylı referans işaretini kaldır</button></ActionForm>
+          : <ActionForm action={approveDoc} confirm="Bu beyanı inceledim ve doğru. Bu tedarikçiden gelecek yeni CE beyanları bununla karşılaştırılsın mı?"><input type="hidden" name="id" value={d.id} /><button className="btn p">Onaylı referans olarak işaretle</button></ActionForm>}</div>
+      </div>}
       <div className="card"><h2>Belge bilgileri</h2><dl className="kv">
         <dt>Dosya adı</dt><dd style={{ overflowWrap: 'anywhere' }}>{d.original_name}</dd><dt>Tür</dt><dd>{d.mime}</dd><dt>Boyut</dt><dd>{fmtNum(Number(d.size_bytes) / 1024)} KB</dd>
         <dt>Yüklenme</dt><dd>{new Intl.DateTimeFormat('tr-TR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Istanbul' }).format(d.uploaded_at)}</dd>

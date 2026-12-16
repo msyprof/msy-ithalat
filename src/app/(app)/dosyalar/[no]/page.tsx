@@ -10,6 +10,7 @@ import ActionForm from '@/components/ActionForm';
 import UploadButton from '@/components/UploadButton';
 import ShipmentFields from '../ShipmentFields';
 import ItemsEditor from '../ItemsEditor';
+import DocCompareView from '@/components/DocCompare';
 import CostForm from './CostForm';
 import { updateShipment, saveItems, changeStatus, updateCustoms } from '../actions';
 import { savePayment } from '@/app/(app)/odemeler/actions';
@@ -27,9 +28,9 @@ export default async function Page({ params, searchParams }: { params: Promise<{
   const { no } = await params; const sp = await searchParams;
   const d = await loadFile(no);
   if (!d) notFound();
-  const { f, items, docs, trash, payments, cost, decisions, have, total, missing } = d;
+  const { f, items, docs, trash, payments, cost, decisions, approvedCe, have, total, missing } = d;
   const tab = TABS.some(t => t[0] === sp.sekme) ? sp.sekme! : 'ozet';
-  const A = analyze(f, items, docs, payments, decisions);
+  const A = analyze(f, items, docs, payments, decisions, approvedCe);
   const nextMissing = f.status < 6 ? missingFor(f.status + 1, have).filter(x => !missing.includes(x)) : [];
   const paid = payments.filter(p => p.paid_at).reduce((s, p) => s + num(p.amount), 0);
   const href = (t: string) => `/dosyalar/${no}?sekme=${t}`;
@@ -112,6 +113,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
                   <ActionForm action={decide}><input type="hidden" name="no" value={no} /><input type="hidden" name="key" value={c.key} /><input type="hidden" name="decision" value="sor" /><button className="btn sm p">Tedarikçiye sor</button></ActionForm></div>}</td></tr>); })}
         </tbody></table></div></div>); })}
       <div className="g2">
+        <div className="card"><h2>CE beyanı · önceki onaylı beyanla karşılaştırma</h2><DocCompareView c={A.docc} /></div>
         <div className="card"><h2>Sertifika ve test raporları</h2>{!A.cert.length ? <p className="sml muted">CE beyanı veya test raporu yüklenip okunduğunda burada kontrol edilir.</p> :
           <table className="t"><tbody>{A.cert.map((c, i) => <tr key={i}><td className="sml">{c.doc}<div className="muted">{c.name}</div></td><td><b>{c.label}</b><div className="sml">{c.note}</div></td><td><span className={'pill ' + (c.status === 'ok' ? 'ok' : c.status === 'bad' ? 'r' : 'w')}>{c.status === 'ok' ? 'Uygun' : c.status === 'bad' ? 'Sorunlu' : 'Kontrol et'}</span></td></tr>)}</tbody></table>}</div>
         <div className="card"><h2>Etiket kontrolü</h2>{!A.label.length ? <p className="sml muted">Ürün veya koli etiketi fotoğrafı yüklenip okunduğunda burada kontrol edilir.</p> :

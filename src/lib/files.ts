@@ -17,16 +17,18 @@ export async function loadFile(no: string) {
     with f as (select f.*, s.short_name, s.name as supplier_name from import_files f join suppliers s on s.id = f.supplier_id where f.file_no = ${no})
     select (select row_to_json(f) from f) as f,
       (select coalesce(json_agg(i order by i.sort, i.model), '[]') from import_items i where i.file_id = (select id from f)) as items,
-      (select coalesce(json_agg(d order by d.uploaded_at), '[]') from (select id, doc_type, original_name, mime, size_bytes, sha256, uploaded_at, ai_status, ai_data, ai_confidence, ai_error, source, deleted_at from documents where file_id = (select id from f)) d) as docs,
+      (select coalesce(json_agg(d order by d.uploaded_at), '[]') from (select id, doc_type, original_name, mime, size_bytes, sha256, uploaded_at, ai_status, ai_data, ai_confidence, ai_error, source, deleted_at, approved_at from documents where file_id = (select id from f)) d) as docs,
+      (select coalesce(json_agg(a), '[]') from (select d.id, d.original_name, d.ai_data, d.approved_at, f2.file_no from documents d join import_files f2 on f2.id = d.file_id
+        where f2.supplier_id = (select supplier_id from f) and d.doc_type = 'CE' and d.approved_at is not null and d.deleted_at is null and d.ai_data is not null order by d.approved_at desc limit 5) a) as approved_ce,
       (select coalesce(json_agg(p order by case p.kind when 'kapora' then 0 when 'bakiye' then 1 else 2 end, p.due_date nulls last), '[]') from payments p where p.file_id = (select id from f)) as payments,
       (select row_to_json(c) from import_costs c where c.file_id = (select id from f)) as cost,
       (select coalesce(json_agg(c), '[]') from check_decisions c where c.file_id = (select id from f)) as decisions`;
   const f = r?.f as FileRow | null;
   if (!f) return null;
-  const items = r.items as FileRow[], docs = r.docs as FileRow[], payments = r.payments as FileRow[], decisions = r.decisions as FileRow[];
+  const items = r.items as FileRow[], docs = r.docs as FileRow[], payments = r.payments as FileRow[], decisions = r.decisions as FileRow[], approvedCe = r.approved_ce as FileRow[];
   const live = docs.filter(d => !d.deleted_at);
   const have = new Set(live.map(d => d.doc_type as string));
-  return { f, items, docs: live, trash: docs.filter(d => d.deleted_at), payments, cost: (r.cost as FileRow | null) ?? null, decisions, have, total: itemsTotal(items as never), missing: missingFor(f.status, have) };
+  return { f, items, docs: live, trash: docs.filter(d => d.deleted_at), payments, cost: (r.cost as FileRow | null) ?? null, decisions, approvedCe, have, total: itemsTotal(items as never), missing: missingFor(f.status, have) };
 }
 
 /** Ödenmemiş kapora/bakiye tutarlarını ve vadelerini güncel toplam ve tarihlere göre yeniler. */
