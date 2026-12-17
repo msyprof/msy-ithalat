@@ -20,4 +20,11 @@ function make() {
   });
 }
 
+declare global { var __msyGuard: boolean | undefined }
+// Bağlantı düzeyindeki bir veritabanı hatası (ör. havuz geçici olarak kimlik doğrulamayı reddederse) yakalanmamış
+// "promise" hatasına dönüşüp tüm sunucu fonksiyonunu çökertmesin: kaydet ve devam et (o istek kendi hatasını gösterir).
+if (!globalThis.__msyGuard && typeof process !== 'undefined' && process.on) {
+  globalThis.__msyGuard = true;
+  process.on('unhandledRejection', e => { console.error('yakalanmamis-hata', e); });
+}
 export const sql = globalThis.__msyDb ?? (globalThis.__msyDb = make());

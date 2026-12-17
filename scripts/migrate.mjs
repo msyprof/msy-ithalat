@@ -36,7 +36,10 @@ try {
     if (pw.length < 24) throw new Error('APP_DB_PASSWORD en az 24 karakter olmalı.');
     const [{ exists }] = await sql`select exists(select from pg_roles where rolname = 'msy_app') as exists`;
     const q = "'" + pw.replace(/'/g, "''") + "'";
-    await sql.unsafe(exists ? `alter role msy_app with login password ${q}` : `create role msy_app with login password ${q}`);
+    // Rol varsa şifre DEĞİŞTİRİLMEZ: aynı şifre bile yeniden ayarlanınca Supabase bağlantı havuzu bir süre
+    // "Authentication credentials are invalid" hatası verip siteyi düşürüyordu. Şifre gerçekten değişecekse RESET_APP_DB_PASSWORD=1 verilir.
+    if (!exists) await sql.unsafe(`create role msy_app with login password ${q}`);
+    else if (process.env.RESET_APP_DB_PASSWORD === '1') await sql.unsafe(`alter role msy_app with login password ${q}`);
     await sql.unsafe(`alter role msy_app set search_path = msy`);
     console.log('✓ uygulama rolü (msy_app) hazır');
   }
