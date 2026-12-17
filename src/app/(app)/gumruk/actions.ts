@@ -39,19 +39,22 @@ export async function resolveAlert(fd: FormData) {
 }
 
 import { dutyFor, costDefaults, obligationsFor, recognizeImage, tcmbUsd, productDefaults, ugdFor } from '@/lib/feasibility';
+import { measuresFor } from '@/lib/measures';
+export async function measuresCheck(code: string) { await ctx('gumruk'); try { return { ok: await measuresFor(code) }; } catch (e) { return { error: (e as Error).message }; } }
 export async function ugdCheck(code: string) { await ctx('gumruk'); try { return { ok: await ugdFor(code) }; } catch (e) { return { error: (e as Error).message }; } }
 export async function feasibilityData(code: string, container: string, model = '') {
   await ctx('gumruk');
   // Her kaynak ayrı: biri hata verirse diğerleri yine gelir; hata ekranda adıyla gösterilir
   const errors: string[] = [];
   const safe = async <T,>(label: string, f: () => Promise<T>, fb: T): Promise<T> => { try { return await f(); } catch (e) { console.error('fizibilite', label, e); errors.push(`${label}: ${String((e as Error).message ?? e).slice(0, 160)}`); return fb; } };
-  const [duty, costs, fx, product] = await Promise.all([
+  const [duty, costs, fx, product, measures] = await Promise.all([
     safe('Vergi oranları', () => dutyFor(code), { gv: null, igv: null, gvSet: null, igvSet: null }),
     safe('Masraf geçmişi', () => costDefaults(container), { avg: {}, avgUsd: {}, files: 0, sameType: false }),
     safe('TCMB kuru', () => tcmbUsd(), null),
     safe('Ürün bilgisi', () => productDefaults(model), null),
+    safe('Damping/gözetim listeleri', () => measuresFor(code), null),
   ]);
-  return { duty, costs, fx, product, errors };
+  return { duty, costs, fx, product, measures, errors };
 }
 export async function researchObligations(code: string, name: string, specs: string, fresh = false) {
   const c = await ctx('gumruk');
@@ -67,7 +70,7 @@ export async function recognizeProduct(b64: string, mime: string) {
   catch (e) { return { error: (e as Error).message }; }
 }
 
-const FEAS_KEYS = ['ct', 'price', 'upc', 'ckg', 'dim', 'fr', 'ins', 'bank', 'fx', 'gv', 'igv', 'liman', 'antrepo', 'musavir', 'tse', 'nakliye', 'diger'];
+const FEAS_KEYS = ['ct', 'price', 'upc', 'ckg', 'dim', 'fr', 'ins', 'bank', 'fx', 'gv', 'igv', 'dmp', 'dmpu', 'liman', 'antrepo', 'musavir', 'tse', 'nakliye', 'diger'];
 /** Konteyner fizibilitesi girişlerini sorgu kaydına yazar (yalnızca bilinen alanlar, kısa metin). */
 export async function saveFeas(checkId: string, values: Record<string, string>) {
   await ctx('gumruk');
@@ -112,7 +115,7 @@ export async function startGtipJob(i: { model: string; name: string; brand?: str
 export async function startObligationsJob(code: string, name: string, specs: string, fresh = false): Promise<{ jobId?: string; error?: string; cached?: Awaited<ReturnType<typeof obligationsFor>> }> {
   const c = await ctx('gumruk');
   // 30 gün içinde aynı GTİP için araştırma varsa hemen döndür
-  if (!fresh) { const [x] = await sql`select 1 from gtip_obligations where code = ${String(code).replace(/\D/g, '')} and created_at > now() - interval '30 days' and created_at > '2026-12-17T00:30:00Z' limit 1`; if (x) { const r = await researchObligations(code, name, specs, false); return r.ok ? { cached: r.ok } : { error: r.error }; } }
+  if (!fresh) { const [x] = await sql`select 1 from gtip_obligations where code = ${String(code).replace(/\D/g, '')} and created_at > now() - interval '30 days' and created_at > '2026-12-17T00:30:00Z' and extra is not null limit 1`; if (x) { const r = await researchObligations(code, name, specs, false); return r.ok ? { cached: r.ok } : { error: r.error }; } }
   await c.log('yukumluluk_arastirildi', { gtip: code });
   return startJob('yukumluluk', { code: String(code).slice(0, 20), name: String(name).slice(0, 300), specs: String(specs ?? '').slice(0, 1500), fresh }, c.me.id);
 }

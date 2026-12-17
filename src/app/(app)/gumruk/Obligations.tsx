@@ -1,17 +1,22 @@
 'use client';
 import { useEffect, useRef, useState, useTransition } from 'react';
-import { researchObligations, startObligationsJob, ugdCheck } from './actions';
+import { measuresCheck, researchObligations, startObligationsJob, ugdCheck } from './actions';
+import LabelSample from '@/components/LabelSample';
 import { waitJob } from '@/lib/job-client';
 
 type R = NonNullable<Awaited<ReturnType<typeof researchObligations>>['ok']>; // aynı yapı arka plan işinden de döner
+const expired = (d: string) => { const m = d.match(/(\d{1,2})\.(\d{1,2})\.(\d{4})/); return !!m && new Date(+m[3], +m[2] - 1, +m[1]).getTime() < Date.now(); };
 const ST = { zorunlu: ['r', 'Zorunlu'], kontrol: ['w', 'Kontrol edilmeli'], yok: ['n', 'Uygulanmıyor'] } as const;
 
 /** GTİP'in tabi olduğu belge ve denetimler: resmî sitelerde araştırılır, kaynaklarıyla gösterilir. */
-export default function Obligations({ code, name, specs }: { code: string; name: string; specs: string }) {
+export default function Obligations({ code, name, specs, model = '', brand = '' }: { code: string; name: string; specs: string; model?: string; brand?: string }) {
   const [r, setR] = useState<R | null>(null); const [err, setErr] = useState(''); const [pending, start] = useTransition(); const [sec, setSec] = useState(0);
   const ran = useRef('');
   type U = NonNullable<Awaited<ReturnType<typeof ugdCheck>>['ok']>;
   const [ugd, setUgd] = useState<U | null>(null);
+  type MS = NonNullable<Awaited<ReturnType<typeof measuresCheck>>['ok']>;
+  const [ms, setMs] = useState<MS | null>(null);
+  useEffect(() => { let on = true; measuresCheck(code).then(x => { if (on && x.ok) setMs(x.ok); }).catch(() => null); return () => { on = false; }; }, [code]);
   useEffect(() => { let on = true; ugdCheck(code).then(x => { if (on && x.ok) setUgd(x.ok); }).catch(() => null); return () => { on = false; }; }, [code]);
   const run = (fresh = false) => start(async () => {
     setErr(''); setSec(0);
@@ -32,6 +37,17 @@ export default function Obligations({ code, name, specs }: { code: string; name:
       <p className="sml" style={{ marginBottom: 0 }}>İthalattan önce TAREKS'te başvuru yapılır; gümrük beyannamesine TAREKS referans numarası yazılır.</p></div>
       : ugd.near.length ? <div className="gres w" style={{ marginTop: 6 }}><h3>TAREKS ürün güvenliği denetimi: müşavire teyit ettirin</h3><p className="sml" style={{ margin: 0 }}>Bu GTİP listelerde bulunamadı, ancak tebliğ eklerinde okunamayan yakın bir kayıt var ({ugd.near.join(', ')}). Bu kaydın sizin ürününüzü kapsayıp kapsamadığını müşavirinize sorun.</p></div>
       : <div className="gres ok" style={{ marginTop: 6 }}><h3>TAREKS ürün güvenliği denetimi: GEREKMEZ</h3><p className="sml" style={{ margin: 0 }}>Bu GTİP, 2026 yılı {ugd.loaded} ürün güvenliği ve denetimi tebliğinin hiçbirinin GTİP listesinde yok (resmî tebliğ eklerinden kontrol edildi). Kaynak: 31.12.2025 tarihli Resmî Gazete; yıl içindeki değişiklik tebliğleri bu kontrole dahil değildir.</p></div>)}
+    {ms && ms.loaded > 0 && <div className="ob-grid">
+      {ms.damping.length ? <div className="gres bad"><h3>Damping (Çin menşei): VAR</h3>{ms.damping.map((m, i) => <div key={i} className="sml" style={{ marginTop: 4 }}><b>{m.name}</b> · Tebliğ {m.ref} · önlem <b>{m.rate}</b>{m.ends ? ` · süre dolumu ${m.ends}` : ''}{m.ends && expired(m.ends) ? <div className="muted">Normal süre dolmuş görünüyor ancak Bakanlık listesinde (26.11.2026) hâlâ yürürlükte; nihai gözden geçirme sürdüğü için önlem uygulanmaya devam eder.</div> : null}{m.note ? <div className="muted">{m.note}</div> : null}</div>)}<p className="sml" style={{ marginBottom: 0 }}>Tutar fizibiliteye otomatik eklendi. Üreticinize özel (daha düşük) oran varsa tebliğdeki firma listesine bakın.</p></div>
+        : <div className="gres ok"><h3>Damping (Çin menşei): YOK</h3><p className="sml" style={{ margin: 0 }}>Ticaret Bakanlığı yürürlükteki damping ve sübvansiyon önlemleri listesinde bu GTİP için Çin menşeli önlem yok.</p></div>}
+      {ms.korunma.length ? <div className="gres bad"><h3>Korunma önlemi: VAR</h3>{ms.korunma.map((m, i) => <div key={i} className="sml" style={{ marginTop: 4 }}><b>{m.name}</b> ({m.country}) · {m.rate}</div>)}</div>
+        : <div className="gres ok"><h3>Korunma önlemi: YOK</h3><p className="sml" style={{ margin: 0 }}>Yürürlükteki korunma önlemleri listesinde yok.</p></div>}
+      {ms.gozetim.length ? <div className="gres w"><h3>Gözetim: VAR (birim kıymete bağlı)</h3>{ms.gozetim.map((m, i) => <div key={i} className="sml" style={{ marginTop: 4 }}><b>Tebliğ {m.ref}</b> · {m.name} · eşik <b>{m.rate ?? '—'} USD/{m.unit ?? '?'}</b> (brüt){m.url ? <> · <a href={m.url} target="_blank" rel="noopener noreferrer">Tebliğ</a></> : null}</div>)}<p className="sml" style={{ marginBottom: 0 }}>CIF birim kıymetiniz eşiğin altındaysa gözetim belgesi gerekir. Fizibilitede fiyatınızla otomatik karşılaştırılır.</p></div>
+        : <div className="gres ok"><h3>Gözetim: YOK</h3><p className="sml" style={{ margin: 0 }}>Yürürlükteki gözetim tebliğlerinin hiçbirinde bu GTİP yok.</p></div>}
+      {ms.olcu.length ? <div className="gres bad"><h3>Ölçü aletleri ithalat denetimi: VAR</h3>{ms.olcu.map((m, i) => <div key={i} className="sml" style={{ marginTop: 4 }}><b>{m.name}</b></div>)}<p className="sml" style={{ marginBottom: 0 }}>Sanayi ve Teknoloji Bakanlığı denetimi (ÖSGM/2011-6): tip onayı veya AB tip inceleme belgesi ve metrolojik işaretler (CE + M) aranır.</p></div>
+        : ms.olcuNear.length ? <div className="gres w"><h3>Ölçü aletleri denetimi: müşavire teyit ettirin</h3><p className="sml" style={{ margin: 0 }}>Yakın kodlar listede: {ms.olcuNear.join(', ')}. Liste 2011 tarife cetveline göre yayımlandı.</p></div>
+        : <div className="gres ok"><h3>Ölçü aletleri denetimi: YOK</h3><p className="sml" style={{ margin: 0 }}>Ölçü aletleri ithalat denetimi listesinde yok.</p></div>}
+    </div>}
     <p className="sml muted" style={{ marginTop: 6 }}>Diğer yükümlülükler: Yapay zekâ yalnızca resmî sitelerde (Resmî Gazete, Ticaret Bakanlığı, TSE, mevzuat.gov.tr) arama yapar. Aynı GTİP için sonuç 30 gün saklanır. Son karar müşavirinizindir.</p>
     {pending && !r && <p className="sml">Resmî kaynaklar araştırılıyor… (30–60 saniye sürebilir)</p>}
     {err && <div className="amsg e" role="alert">{err}</div>}
@@ -41,6 +57,23 @@ export default function Obligations({ code, name, specs }: { code: string; name:
         {r.items.map((x, i) => <tr key={i}><td><b>{x.title}</b><div><span className={`pill ${ST[x.status][0]}`}>{ST[x.status][1]}</span></div></td><td className="sml">{x.detail}</td><td className="sml">{x.url ? <a href={x.url} target="_blank" rel="noopener noreferrer">{x.source || 'Kaynak'}</a> : x.source}</td></tr>)}
         {!r.items.length && <tr><td colSpan={3} className="muted sml">Yükümlülük bulunamadı.</td></tr>}
       </tbody></table></div>
+      {r.extra && (r.extra.regulations.length > 0 || r.extra.standards.length > 0) && <div style={{ marginTop: 14 }}>
+        <h3 style={{ fontSize: 15, margin: '0 0 4px' }}>Uygunluk beyanında (Declaration of Conformity) olması gerekenler</h3>
+        {r.extra.regulations.length > 0 && <p className="sml" style={{ margin: '2px 0 6px' }}><b>Yönetmelikler / direktifler:</b> {r.extra.regulations.join(' · ')}</p>}
+        {r.extra.standards.length > 0 && <div className="scroll"><table className="t"><thead><tr><th>Standart</th><th>Konusu</th><th>Yönetmelik</th></tr></thead><tbody>
+          {r.extra.standards.map((x, i) => <tr key={i}><td className="mono" style={{ whiteSpace: 'nowrap' }}><b>{x.code}</b></td><td className="sml">{x.title}{x.note ? <div className="muted">{x.note}</div> : null}</td><td className="sml">{x.regulation}</td></tr>)}
+        </tbody></table></div>}
+        <p className="sml muted" style={{ margin: '4px 0 0' }}>Tedarikçinin beyanında bu standartlar ve güncel yılları yazmalı; test raporları aynı standartlara göre olmalı.</p>
+      </div>}
+      {r.extra?.label && <div style={{ marginTop: 14 }}>
+        <h3 style={{ fontSize: 15, margin: '0 0 4px' }}>Etiket gereksinimleri: {r.extra.label.required ? <span className="pill r">Zorunlu</span> : <span className="pill n">Zorunlu değil</span>}</h3>
+        {r.extra.label.notes && <p className="sml" style={{ margin: '2px 0 6px' }}>{r.extra.label.notes}</p>}
+        {r.extra.label.marks.length > 0 && <p className="sml" style={{ margin: '2px 0 6px' }}><b>İşaretler:</b> {r.extra.label.marks.join(' · ')}</p>}
+        {r.extra.label.fields.length > 0 && <div className="scroll"><table className="t"><thead><tr><th>Bilgi</th><th>Örnek</th><th>Nerede</th><th>Dayanak</th></tr></thead><tbody>
+          {r.extra.label.fields.map((x, i) => <tr key={i}><td className="sml"><b>{x.field}</b></td><td className="sml">{x.example}</td><td className="sml">{x.where}</td><td className="sml muted">{x.basis}</td></tr>)}
+        </tbody></table></div>}
+        {r.extra.label.required && <><h3 style={{ fontSize: 14, margin: '12px 0 0' }}>Örnek etiket</h3><LabelSample label={r.extra.label} name={name} model={model} brand={brand} code={code.replace(/^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})$/, '$1.$2.$3.$4.$5')} /></>}
+      </div>}
       {r.sources.length > 0 && <details style={{ marginTop: 6 }}><summary className="sml" style={{ cursor: 'pointer' }}>Okunan resmî kaynaklar ({r.sources.length})</summary><ul className="sml">{r.sources.map(s => <li key={s.url}><a href={s.url} target="_blank" rel="noopener noreferrer">{s.title}</a></li>)}</ul></details>}
       <div className="sml muted">Araştırma tarihi: {new Date(r.at).toLocaleString('tr-TR')}{(r as { cached?: boolean }).cached ? ' (kayıtlı sonuç)' : ''}</div>
     </>}

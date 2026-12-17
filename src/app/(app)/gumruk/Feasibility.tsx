@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { feasibilityData, saveFeas } from './actions';
 import { parseNum } from '@/lib/num';
+import { parseRate } from '@/lib/rate';
 
 // Kullanılabilir hacim/ağırlık: istif boşlukları düşülmüş yaklaşık değerler (tedarikçi yükleme planıyla teyit edilmeli)
 const CT = { '20GP': { cbm: 28, kg: 21500, l: "20' GP" }, '40GP': { cbm: 58, kg: 26500, l: "40' GP" }, '40HC': { cbm: 68, kg: 26500, l: "40' HC" } } as const;
@@ -24,7 +25,10 @@ export default function Feasibility({ code, checkId, initial, model = '' }: { co
   useEffect(() => { if (!checkId) return; const t = setTimeout(() => { saveFeas(checkId, { ...v, ct }).catch(() => null).then(() => setSaved(new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }))); }, 1500); return () => clearTimeout(t); }, [v, ct, checkId]);
   const [data, setData] = useState<Data | null>(null); const [loading, setLoading] = useState(false);
   const [hints, setHints] = useState<string[]>([]); const [loadErr, setLoadErr] = useState('');
-  useEffect(() => { let on = true; setLoading(true); setLoadErr(''); feasibilityData(code, ct, model).catch(e => { console.error(e); return null; }).then(d => { if (!on) return; setLoading(false); if (!d) { setLoadErr('Kayıtlı bilgiler ve resmî oranlar getirilemedi. Sayfayı yenileyip tekrar deneyin; sorun sürerse bana bildirin.'); return; } setData(d);
+  useEffect(() => { let on = true; setLoading(true); setLoadErr(''); let why = '';
+    // Bağlantı anlık koparsa 2 kez daha dener (bekleme: 1,5 sn ve 4 sn)
+    const load = async () => { for (const w of [0, 1500, 4000]) { if (w) await new Promise(r => setTimeout(r, w)); if (!on) return null; try { return await feasibilityData(code, ct, model); } catch (e) { console.error(e); why = String((e as Error)?.message ?? e).slice(0, 140); } } return null; };
+    load().then(d => { if (!on) return; setLoading(false); if (!d) { setLoadErr(`Kayıtlı bilgiler ve resmî oranlar getirilemedi (3 deneme). Sayfayı yenileyip tekrar deneyin; sorun sürerse bu yazıyı bana iletin. Ayrıntı: ${why || 'bağlantı hatası'}`); return; } setData(d);
     const num = (x: number | null | undefined, dec = 2) => x == null ? '' : x.toLocaleString('tr-TR', { maximumFractionDigits: dec });
     const p = d.product, h: string[] = [];
     if (p?.price != null) h.push(`Birim fiyat: ${p.model} için son ithalat (${p.priceFrom})`);
@@ -33,10 +37,22 @@ export default function Feasibility({ code, checkId, initial, model = '' }: { co
     if (d.fx) h.push(`Kur: TCMB döviz satış ${d.fx.date}`);
     if (d.costs.files) h.push(`Navlun ve masraflar: ${d.costs.files} geçmiş dosyanın ortalaması${d.costs.sameType ? ' (aynı konteyner tipi)' : ''}`);
     else h.push('Navlun ve masraflar: henüz geçmiş masraf kaydı yok (dosyaların Maliyet sekmesine girdikçe otomatik dolacak); şimdilik tekliflerinizi yazın.');
+    // Damping / korunma: resmî listeden oran; birim kg/ton ise koli ağırlığından adet başına çevrilir
+    let dmp = '', dmpu = 0; const ms = [...(d.measures?.damping ?? []), ...(d.measures?.korunma ?? [])];
+    const kgU = p?.ckg && p?.upc ? p.ckg / p.upc : 0;
+    for (const m of ms) {
+      const r = parseRate(m.rate); if (!r) { h.push(`${m.kind === 'damping' ? 'Damping' : 'Korunma önlemi'} (${m.name}): “${m.rate}” otomatik hesaplanamadı, tutarı elle yazın`); continue; }
+      if (r.pct != null) dmp = String(Math.max(Number(dmp.replace(',', '.') || 0), r.pct)).replace('.', ',');
+      else if (r.per === 'adet') dmpu += r.usd!;
+      else if ((r.per === 'kg' || r.per === 'ton') && kgU) dmpu += r.usd! * kgU / (r.per === 'ton' ? 1000 : 1);
+      else h.push(`${m.kind === 'damping' ? 'Damping' : 'Korunma önlemi'} ${m.rate}: koli ağırlığı ve koli içi adet girilince adet başına çevirip “USD / adet” alanına yazın`);
+      h.push(`${m.kind === 'damping' ? 'Damping' : 'Korunma önlemi'}: ${m.name} · Tebliğ ${m.ref ?? '—'} · ${m.rate} (resmî liste; firmaya özel oran yoksa en yüksek oran alındı)`);
+    }
     setHints(h); if (d.errors?.length) setLoadErr('Şu bilgiler getirilemedi: ' + d.errors.join(' · '));
     setV(o => ({ ...o,
       price: o.price || num(p?.price), upc: o.upc || (p?.upc ? String(p.upc) : ''), ckg: o.ckg || num(p?.ckg, 1), dim: o.dim || (p?.dims ?? ''),
       fx: o.fx || num(d.fx?.rate, 4), fr: o.fr || num(d.costs.avgUsd?.navlun, 0), bank: o.bank || num(d.costs.avgUsd?.banka, 0) || '70',
+      dmp: o.dmp || dmp, dmpu: o.dmpu || (dmpu ? dmpu.toLocaleString('tr-TR', { maximumFractionDigits: 3 }) : ''),
       gv: o.gv || (d.duty.gv?.pct != null ? String(d.duty.gv.pct).replace('.', ',') : ''), igv: o.igv || (d.duty.igv?.pct != null ? String(d.duty.igv.pct).replace('.', ',') : (d.duty.igvSet ? '0' : '')),
       ...Object.fromEntries(COSTS.map(([k]) => [k, o[k] || (d.costs.avg[k] ? f0(d.costs.avg[k]) : '')])) }));
   });
@@ -53,8 +69,16 @@ export default function Feasibility({ code, checkId, initial, model = '' }: { co
   const cif = fob + fr + ins, gv = cif * n(v.gv) / 100, igv = cif * n(v.igv) / 100;
   const tl = (k: string) => fx ? n(v[k], true) / fx : 0;
   const ag = tl('liman'), ant = tl('antrepo'), mus = tl('musavir'), tse = tl('tse'), nak = tl('nakliye'), oth = tl('diger');
-  const kdvBase = cif + gv + igv + ag + ant, kdv = kdvBase * 0.20;
-  const land = fob + fr + ins + bank + gv + igv + ag + ant + mus + tse + nak + oth, landK = land + kdv;
+  const dmA = cif * n(v.dmp) / 100 + units * n(v.dmpu);
+  const kdvBase = cif + gv + igv + dmA + ag + ant, kdv = kdvBase * 0.20;
+  const land = fob + fr + ins + bank + gv + igv + dmA + ag + ant + mus + tse + nak + oth, landK = land + kdv;
+  // Gözetim: CIF birim kıymeti eşiğin altındaysa gözetim belgesi gerekir
+  const goz = (data?.measures?.gozetim ?? []).map(g => {
+    const th = parseRate(g.rate ? `${g.rate} $/${g.unit ?? ''}` : null); const per = g.unit?.toLowerCase() ?? '';
+    const kg = cart * ckg; let mine: number | null = null;
+    if (/adet|çift/.test(per)) mine = units ? cif / units : null; else if (/kg|kilogram|brüt/.test(per)) mine = kg ? cif / kg : null; else if (/ton/.test(per)) mine = kg ? cif / kg * 1000 : null;
+    return { g, th: th?.usd ?? null, per, mine };
+  });
   const ready = units > 0 && price > 0;
   const Row = ({ a, b, x, s, bold }: { a: string; b: string; x: number; s: string; bold?: boolean }) => <tr style={bold ? { background: 'var(--bg)' } : undefined}><td>{bold ? <b>{a}</b> : a}</td><td className="sml muted">{b}</td><td className="n" style={{ fontWeight: bold ? 800 : 600 }}>${f2(x)}{fx ? <div className="sml muted" style={{ fontWeight: 400 }}>₺{f0(x * fx)}</div> : null}</td><td className="sml">{s}</td></tr>;
   const gvSrc = data?.duty.gv ? `${data.duty.gv.set} · ${data.duty.gv.list}, Diğer Ülkeler sütunu` : data?.duty.gvSet ? 'Tabloda bu GTİP yok — oranı müşavirden alıp yazın' : 'Vergi tablosu yüklenmedi';
@@ -70,6 +94,7 @@ export default function Feasibility({ code, checkId, initial, model = '' }: { co
       {inp('fr', 'Navlun (USD)')}{inp('ins', 'Sigorta (‰, mal bedeline)')}{inp('bank', 'Banka / transfer (USD)')}
       {COSTS.map(([k, l]) => <div key={k}>{inp(k, l)}</div>)}
       {inp('gv', 'Gümrük vergisi (%)')}{inp('igv', 'İlave gümrük vergisi (%)')}
+      {inp('dmp', 'Damping / korunma (% CIF)')}{inp('dmpu', 'Damping / korunma (USD / adet)')}
     </div>
     {loading && <p className="sml muted">Resmî oranlar ve kayıtlı bilgiler getiriliyor…</p>}
     {loadErr && <div className="amsg e" role="alert">{loadErr}</div>}
@@ -86,6 +111,7 @@ export default function Feasibility({ code, checkId, initial, model = '' }: { co
         <Row a="Gümrük kıymeti (CIF)" b="mal + navlun + sigorta" x={cif} s="" bold />
         <Row a="Gümrük vergisi" b={`%${v.gv || 0} × CIF`} x={gv} s={gvSrc} />
         <Row a="İlave gümrük vergisi" b={`%${v.igv || 0} × CIF`} x={igv} s={igvSrc} />
+ {dmA > 0 && <Row a="Damping / korunma önlemi" b={`${n(v.dmp) ? `%${v.dmp} × CIF` : ''}${n(v.dmp) && n(v.dmpu) ? ' + ' : ''}${n(v.dmpu) ? `${f0(units)} adet × $${v.dmpu}` : ''}`} x={dmA} s="Ticaret Bakanlığı yürürlükteki önlemler listesi" />}
         <Row a="Gemi acentası, liman, THC, ordino" b="TL → USD" x={ag} s="Acenta faturası" />
         <Row a="Antrepo / ardiye" b="TL → USD" x={ant} s="Antrepo faturası" />
         <Row a="Gümrük müşaviri" b="TL → USD" x={mus} s="Müşavir faturası" />
@@ -93,15 +119,18 @@ export default function Feasibility({ code, checkId, initial, model = '' }: { co
         <Row a="İç lojistik (liman → depo)" b="TL → USD" x={nak} s="Nakliye teklifi" />
         <Row a="Banka / transfer" b="" x={bank} s="Banka" />
         {oth > 0 && <Row a="Diğer" b="TL → USD" x={oth} s="" />}
-        <Row a="KDV (ithalatta ödenir)" b="%20 × (CIF + GV + İGV + liman + antrepo)" x={kdv} s="KDV Kanunu md. 21" />
-        <Row a="Gümrükte ödenecek vergiler" b="GV + İGV + KDV" x={gv + igv + kdv} s="" bold />
+        <Row a="KDV (ithalatta ödenir)"  b={`%20 × (CIF + GV + İGV${dmA ? ' + damping' : ''} + liman + antrepo)`} x={kdv} s="KDV Kanunu md. 21" />
+        <Row a="Gümrükte ödenecek vergiler" b={`GV + İGV${dmA ? ' + damping' : ''} + KDV`} x={gv + igv + dmA + kdv} s="" bold />
       </tbody></table></div>
+      {goz.map(({ g, th, per, mine }) => <div key={g.ref + g.listed} className={`gres ${th != null && mine != null ? (mine < th ? 'bad' : 'ok') : 'w'}`} style={{ marginTop: 10 }}>
+        <h3>Gözetim (Tebliğ {g.ref}): {th != null && mine != null ? (mine < th ? 'GÖZETİM BELGESİ GEREKİR' : 'gözetim belgesi gerekmez') : 'eşiği kontrol edin'}</h3>
+        <p className="sml" style={{ margin: 0 }}>{g.name} · eşik birim kıymet <b>{g.rate ?? '—'} USD/{g.unit ?? '?'}</b>{mine != null ? <> · sizin CIF birim kıymetiniz <b>{f2(mine)} USD/{per || '?'}</b></> : ' · birim kıymeti hesaplamak için koli ağırlığını girin'}. Eşiğin altındaki ithalatta Ticaret Bakanlığından gözetim belgesi alınır (e-Devlet / TPS-0964, belge 6 ay geçerli). <a href={g.url ?? '#'} target="_blank" rel="noopener noreferrer">Tebliğ</a></p></div>)}
       <div className="feas-sum">
         <div className="gres ok"><div className="sml muted">KDV indirilirse · konteyner maliyeti</div><b>${f0(land)}</b>{fx ? <div className="sml">₺{f0(land * fx)}</div> : null}<div className="sml" style={{ marginTop: 4 }}>Adet başı <b>${f2(land / units)}</b>{fx ? ` · ₺${f2(land / units * fx)}` : ''}</div><div className="sml muted">FOB'a göre +%{f2((land - fob) / fob * 100)}</div></div>
         <div className="gres bad"><div className="sml muted">KDV indirilemezse · konteyner maliyeti</div><b>${f0(landK)}</b>{fx ? <div className="sml">₺{f0(landK * fx)}</div> : null}<div className="sml" style={{ marginTop: 4 }}>Adet başı <b>${f2(landK / units)}</b>{fx ? ` · ₺${f2(landK / units * fx)}` : ''}</div><div className="sml muted">FOB'a göre +%{f2((landK - fob) / fob * 100)}</div></div>
         <div className="gres w"><div className="sml muted">Konteyner için gereken nakit</div><b>${f0(landK)}</b>{fx ? <div className="sml">₺{f0(landK * fx)}</div> : null}<div className="sml muted" style={{ marginTop: 4 }}>KDV dahil; KDV sonradan indirilse bile önce ödenir</div></div>
       </div>
-      <p className="note">Konteyner kapasitesi yaklaşıktır; tedarikçinin yükleme planıyla teyit edin. Vergi oranları resmî tablolardan alınır; damping veya gözetim önlemi varsa aşağıdaki yükümlülük listesinde belirtilir ve buraya ayrıca eklenmelidir. Son kontrolü müşavirinizle yapın.</p>
+      <p className="note">Konteyner kapasitesi yaklaşıktır; tedarikçinin yükleme planıyla teyit edin. Vergi oranları resmî tablolardan, damping/korunma ve gözetim bilgileri Ticaret Bakanlığı resmî listelerinden alınır; firmaya özel damping oranınız varsa alanı düzeltin. Son kontrolü müşavirinizle yapın.</p>
     </>}
   </div>);
 }

@@ -142,3 +142,5 @@ textarea.fi{min-height:80px;width:100%}
 .feas-sum{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:12px}.feas-sum .gres{margin:0}.feas-sum b{font-size:22px;display:block}
 @media(max-width:1100px){.feas-in{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:700px){.feas-sum{grid-template-columns:minmax(0,1fr)}.feas-in{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+.ob-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:8px;margin-top:8px}
+.ob-grid .gres{margin:0}

@@ -3,6 +3,8 @@
 import { sql } from './db';
 import { aiProvider, callClaude, claudeMessages } from './ai';
 import { dotted } from './tariff-parse';
+import { measuresFor, measureFacts } from './measures';
+import { KILAVUZ_RULE, GARANTI_RULE, ETIKET_RULE } from './consumer-rules';
 
 const digits = (c: unknown) => String(c ?? '').replace(/\D/g, '');
 export type Rate = { pct: number | null; text: string; list: string; set: string; loaded: string } | null;
@@ -85,8 +87,22 @@ export async function ugdFor(code: string) {
 // Bu tarihten önceki araştırmalar eski (belirsiz ifadeli) istemle yapıldı; yeniden araştırılır.
 const OB_SINCE = new Date('2026-12-17T00:30:00Z');
 export type Obligation = { title: string; status: 'zorunlu' | 'kontrol' | 'yok'; detail: string; source: string; url?: string };
+export type DocStandard = { code: string; title: string; regulation: string; note?: string };
+export type LabelField = { field: string; example: string; where: string; basis: string };
+export type LabelReq = { required: boolean; marks: string[]; fields: LabelField[]; notes: string };
+export type ObExtra = { standards: DocStandard[]; regulations: string[]; label: LabelReq | null };
+function cleanExtra(j: Record<string, unknown> | null): ObExtra {
+  const a = (x: unknown) => Array.isArray(x) ? x : [];
+  const s = (x: unknown, n: number) => String(x ?? '').slice(0, n);
+  const lab = (j?.label ?? null) as Record<string, unknown> | null;
+  return {
+    standards: a(j?.standards).slice(0, 20).map((x: Record<string, unknown>) => ({ code: s(x.code, 60), title: s(x.title, 200), regulation: s(x.regulation, 120), note: x.note ? s(x.note, 200) : undefined })).filter(x => x.code),
+    regulations: a(j?.regulations).slice(0, 12).map(x => s(x, 160)).filter(Boolean),
+    label: lab ? { required: lab.required !== false, marks: a(lab.marks).slice(0, 12).map(x => s(x, 30)).filter(Boolean), fields: a(lab.fields).slice(0, 20).map((x: Record<string, unknown>) => ({ field: s(x.field, 80), example: s(x.example, 160), where: s(x.where, 60), basis: s(x.basis, 160) })).filter(x => x.field), notes: s(lab.notes, 600) } : null,
+  };
+}
 /** Metindeki {"items": [...]} JSON'unu bulur: kod blokları, ön yazı ve boşluklu biçimleri tolere eder. */
-function findItemsJson(text: string): { items?: Obligation[]; summary?: string } | null {
+function findItemsJson(text: string): { items?: Obligation[]; summary?: string; [k: string]: unknown } | null {
   const t = text.replace(/```(?:json)?/gi, '');
   const end = t.lastIndexOf('}'); if (end < 0) return null;
   for (let i = t.lastIndexOf('{', end); i >= 0; i = t.lastIndexOf('{', i - 1)) {
@@ -102,23 +118,26 @@ export async function obligationsFor(code: string, name: string, specs: string, 
   const d = digits(code);
   if (d.length !== 12) throw new Error('Yükümlülük araştırması için 12 haneli GTİP gerekli.');
   if (!fresh) {
-    const [c] = await sql`select * from gtip_obligations where code = ${d} and created_at > now() - interval '30 days' and created_at > ${OB_SINCE} order by created_at desc limit 1`;
-    if (c) return { items: c.items as Obligation[], sources: c.sources as { url: string; title: string }[], summary: c.summary as string, at: new Date(c.created_at).toISOString(), cached: true };
+    const [c] = await sql`select * from gtip_obligations where code = ${d} and created_at > now() - interval '30 days' and created_at > ${OB_SINCE} and extra is not null order by created_at desc limit 1`;
+    if (c) return { items: c.items as Obligation[], sources: c.sources as { url: string; title: string }[], summary: c.summary as string, extra: c.extra as ObExtra, at: new Date(c.created_at).toISOString(), cached: true };
   }
-  let items: Obligation[]; let sources: { url: string; title: string }[] = []; let summary = ''; let model = 'test-modu';
+  let items: Obligation[]; let sources: { url: string; title: string }[] = []; let summary = ''; let model = 'test-modu'; let extra: ObExtra = { standards: [], regulations: [], label: null };
   if (aiProvider() === 'mock') {
     items = [{ title: 'TAREKS ürün güvenliği denetimi', status: 'zorunlu', detail: 'Test modu örneği.', source: 'ÜGD 2026/32' }];
     summary = 'Test modu.';
+    extra = cleanExtra({ regulations: ['2006/42/AT Makine Emniyeti Yönetmeliği'], standards: [{ code: 'EN ISO 11806-1:2022', title: 'Tarım ve orman makineleri — Taşınabilir çalı kesiciler ve çim tırpanları — Güvenlik', regulation: '2006/42/AT' }], label: { required: true, marks: ['CE', 'LWA'], fields: [{ field: 'İthalatçı unvanı ve adresi', example: 'MSY Professional', where: 'ürün üzeri', basis: '7223 s. Kanun md.7' }, { field: 'Model', example: 'TEST-1', where: 'ürün üzeri', basis: '7223 s. Kanun md.6' }], notes: 'Test modu.' } });
   } else {
     const u = await ugdFor(d).catch(() => ({ loaded: 0, hits: [] as Awaited<ReturnType<typeof ugdFor>>['hits'] }));
     const ugdFacts = u.loaded ? (u.hits.length ? 'KESİN BİLGİ (resmî tebliğ eki listelerinden): Bu GTİP şu ürün güvenliği tebliği listelerinde VAR, TAREKS başvurusu ZORUNLU: ' + u.hits.map(h => `ÜGD ${h.teblig} ${h.name}${h.ek ? ' ' + h.ek : ''}${h.ex ? ' (ex: yalnız tanıma uyanlar)' : ''}, denetim birimi: ${h.birim ?? '—'}`).join('; ') : `KESİN BİLGİ (resmî tebliğ eki listelerinden): Bu GTİP, ${u.loaded} adet 2026 ürün güvenliği tebliğinin hiçbirinin listesinde YOK; ithalatta TAREKS ürün güvenliği denetimi GEREKMEZ.`) : '';
-    const q = `${ugdFacts ? ugdFacts + '\nBu kesin bilgiyi tekrar sorgulama; kendi maddelerini buna göre yaz.\n\n' : ''}GTİP: ${dotted(d)}\nÜrün: ${name}\nTeknik özellikler: ${specs || '—'}\nMenşe: Çin Halk Cumhuriyeti\n\nBu ürünü Türkiye'ye ithal ederken güncel (${new Date().getFullYear()}) mevzuata göre gereken belge, izin ve denetimleri araştır:\n- Ürün güvenliği denetimi (hangi ÜGD tebliği, TAREKS, denetim kuruluşu: TSE vb.)\n- CE işareti, uygunluk beyanı ve hangi yönetmelikler (makine, EMC, LVD, gürültü, emisyon vb.)\n- Ölçüm/test raporu gereklilikleri (ör. gürültü ölçümü, egzoz emisyonu)\n- Türkçe kullanım kılavuzu, garanti belgesi, satış sonrası hizmet\n- Çin menşei için damping, gözetim veya ek mali yükümlülük\n- Varsa diğer izin/lisanslar\nKURALLAR: Her madde için kesin karar ver: "zorunlu" veya "yok". "kontrol" yalnızca resmî kaynakta hiç bilgi bulunamazsa kullanılır ve detail içinde neden belirsiz olduğunu tek cümleyle yaz. "Kontrol edilmeli/doğrulanmalı" gibi ifadeleri kullanma. Gümrük vergisi, ilave gümrük vergisi ve KDV oranlarını YAZMA (sistem bunları resmî tablolardan ayrıca hesaplıyor). Kısa ve net yaz.\nSonunda yalnızca şu JSON'u ver: {"items":[{"title":string,"status":"zorunlu"|"kontrol"|"yok","detail":string,"source":string,"url":string}],"summary":string}`;
-    const tools = [{ type: 'web_search_20250305', name: 'web_search', max_uses: 5, allowed_domains: ['resmigazete.gov.tr', 'ticaret.gov.tr', 'tse.org.tr', 'mevzuat.gov.tr', 'sanayi.gov.tr', 'csb.gov.tr', 'tareks.ticaret.gov.tr'] }];
+    const ms = await measuresFor(d).catch(() => null);
+    const mFacts = ms ? measureFacts(ms) : '';
+    const q = `${ugdFacts ? ugdFacts + '\n' : ''}${mFacts ? mFacts + '\n' : ''}${ugdFacts || mFacts ? 'Bu kesin bilgileri tekrar sorgulama; ilgili maddeleri (TAREKS, damping, korunma, gözetim, ölçü aletleri) aynen bu bilgilere göre "zorunlu"/"yok" yaz ve kaynak olarak "Sistemdeki resmî liste: <liste adı>" yaz.\n\n' : ''}${KILAVUZ_RULE}\n\n${GARANTI_RULE}\n\n${ETIKET_RULE}\n\nGTİP: ${dotted(d)}\nÜrün: ${name}\nTeknik özellikler: ${specs || '—'}\nMenşe: Çin Halk Cumhuriyeti\n\nBu ürünü Türkiye'ye ithal ederken güncel (${new Date().getFullYear()}) mevzuata göre gereken belge, izin ve denetimleri araştır:\n- Ürün güvenliği denetimi (hangi ÜGD tebliği, TAREKS, denetim kuruluşu: TSE vb.)\n- CE işareti, uygunluk beyanı ve hangi yönetmelikler (makine, EMC, LVD, gürültü, emisyon vb.)\n- Ölçüm/test raporu gereklilikleri (ör. gürültü ölçümü, egzoz emisyonu)\n- Türkçe kullanım kılavuzu, garanti belgesi, satış sonrası hizmet\n- Çin menşei için damping, gözetim veya ek mali yükümlülük\n- Varsa diğer izin/lisanslar\n- Uygunluk beyanında (Declaration of Conformity) yer alması gereken yönetmelikler ve uyumlaştırılmış standartlar (EN/EN ISO/EN IEC numarası ve kısa Türkçe konusu; ürün CE kapsamında değilse boş liste)\n- Ürün etiketi gereksinimleri: etiket zorunlu mu, ürün/ambalaj üzerinde bulunması gereken bilgiler ve işaretler (CE, AEEE çöp kutusu, LWA gürültü, M metroloji vb.)\nKURALLAR: Her madde için kesin karar ver: "zorunlu" veya "yok". "kontrol" yalnızca resmî kaynakta hiç bilgi bulunamazsa kullanılır ve detail içinde neden belirsiz olduğunu tek cümleyle yaz. "Kontrol edilmeli/doğrulanmalı" gibi ifadeleri kullanma. Gümrük vergisi, ilave gümrük vergisi ve KDV oranlarını YAZMA (sistem bunları resmî tablolardan ayrıca hesaplıyor). Türkçe kılavuz ve garanti belgesi maddelerini yukarıdaki yönetmelik kurallarına göre kesin karara bağla (istisna/listede olup olmadığını belirt). Kaynak alanına "kullanıcı tarafından verilen bilgi" gibi ifadeler YAZMA; gerçek kaynağı yaz (ör. "Garanti Belgesi Yönetmeliği Ek-1, madde 12.1"). Standartlarda yalnız gerçekten var olan, ürüne uygulanan standartları yaz; uydurma. Etiket alanlarında "example" için ürüne uygun örnek değer yaz (ithalatçı için "MSY Professional" kullan; bilinmeyen değerleri "…" bırak). Kısa ve net yaz.\nSonunda yalnızca şu JSON'u ver: {"items":[{"title":string,"status":"zorunlu"|"kontrol"|"yok","detail":string,"source":string,"url":string}],"summary":string,"regulations":[string],"standards":[{"code":string,"title":string,"regulation":string,"note":string}],"label":{"required":boolean,"marks":[string],"fields":[{"field":string,"example":string,"where":"ürün üzeri"|"ambalaj"|"kılavuz"|"ürün veya ambalaj","basis":string}],"notes":string}}`;
+    const tools = [{ type: 'web_search_20250305', name: 'web_search', max_uses: 6, allowed_domains: ['resmigazete.gov.tr', 'ticaret.gov.tr', 'tse.org.tr', 'mevzuat.gov.tr', 'sanayi.gov.tr', 'csb.gov.tr', 'tareks.ticaret.gov.tr'] }];
     // Web araması uzun sürerse API "pause_turn" ile durur; konuşmayı sürdürerek tamamlatırız (en fazla 4 tur)
     const msgs: { role: string; content: unknown }[] = [{ role: 'user', content: [{ type: 'text', text: q }] }];
     let searchErr = ''; let r: Awaited<ReturnType<typeof claudeMessages>> | null = null; const allContent: Record<string, unknown>[] = []; let allText = '';
     for (let turn = 0; turn < 4; turn++) {
-      try { r = await claudeMessages(msgs, OB_SYSTEM, 8000, { tools, timeoutMs: 170_000 }); }
+      try { r = await claudeMessages(msgs, OB_SYSTEM, 12000, { tools, timeoutMs: 170_000 }); }
       catch (e) { searchErr = (e as Error).message.slice(0, 160); break; }
       allContent.push(...r.content); allText += r.text;
       if (r.stop !== 'pause_turn') break;
@@ -132,14 +151,14 @@ export async function obligationsFor(code: string, name: string, specs: string, 
     if (!j && !searchErr) {
       // Araştırma metnini ikinci, kısa bir çağrıyla JSON'a çevir (web araması yapılmaz)
       console.error('yukumluluk-json', diag, r.text.slice(-400));
-      const fix = await callClaude([{ type: 'text', text: `Aşağıdaki araştırma notlarını YALNIZCA şu JSON biçimine çevir, başka hiçbir şey yazma: {"items":[{"title":string,"status":"zorunlu"|"kontrol"|"yok","detail":string,"source":string,"url":string}],"summary":string}\n\nNotlar:\n${(r.text || '(metin yok)').slice(-12000)}\n\nOkunan kaynaklar:\n${r.content.flatMap(b => Array.isArray(b.content) ? (b.content as { title?: string; url?: string }[]).map(x => `- ${x.title ?? ''} ${x.url ?? ''}`) : []).slice(0, 25).join('\n')}` }], OB_SYSTEM, 3000);
+      const fix = await callClaude([{ type: 'text', text: `Aşağıdaki araştırma notlarını YALNIZCA şu JSON biçimine çevir, başka hiçbir şey yazma: {"items":[{"title":string,"status":"zorunlu"|"kontrol"|"yok","detail":string,"source":string,"url":string}],"summary":string,"regulations":[string],"standards":[{"code":string,"title":string,"regulation":string,"note":string}],"label":{"required":boolean,"marks":[string],"fields":[{"field":string,"example":string,"where":string,"basis":string}],"notes":string}}\n\nNotlar:\n${(r.text || '(metin yok)').slice(-12000)}\n\nOkunan kaynaklar:\n${r.content.flatMap(b => Array.isArray(b.content) ? (b.content as { title?: string; url?: string }[]).map(x => `- ${x.title ?? ''} ${x.url ?? ''}`) : []).slice(0, 25).join('\n')}` }], OB_SYSTEM, 6000);
       j = findItemsJson(fix.text);
     }
     {
       if (!j) {
         // Son çare: web araması olmadan, genel mevzuat bilgisiyle liste üret ve bunu açıkça belirt
         console.error('yukumluluk-yedek', diag);
-        const fb = await callClaude([{ type: 'text', text: q }], OB_SYSTEM, 3000);
+        const fb = await callClaude([{ type: 'text', text: q }], OB_SYSTEM, 6000);
         j = findItemsJson(fb.text); model = fb.model;
         if (!j) throw new Error(`Araştırma sonucu okunamadı (${diag}). “Yeniden araştır” ile tekrar deneyin.`);
         j.summary = `UYARI: Bu sefer resmî sitelerde arama yapılamadı (${diag}); liste yapay zekânın genel mevzuat bilgisine dayanıyor, müşavirinizle mutlaka kontrol edin. ` + (j.summary ?? '');
@@ -148,9 +167,10 @@ export async function obligationsFor(code: string, name: string, specs: string, 
     }
     items = (j.items ?? []).slice(0, 15).map(x => ({ title: String(x.title ?? '').slice(0, 160), status: (['zorunlu', 'kontrol', 'yok'].includes(x.status) ? x.status : 'kontrol') as Obligation['status'], detail: String(x.detail ?? '').slice(0, 600), source: String(x.source ?? '').slice(0, 300), url: /^https:\/\/([a-z0-9-]+\.)*(gov\.tr|tse\.org\.tr)\//i.test(String(x.url ?? '')) ? String(x.url) : undefined }));
     summary = String(j.summary ?? '').slice(0, 800);
+    extra = cleanExtra(j);
   }
-  const [row] = await sql`insert into gtip_obligations ${sql({ code: d, items: sql.json(items as never), sources: sql.json(sources.slice(0, 12) as never), summary, ai_model: model, created_by: userId })} returning created_at`;
-  return { items, sources: sources.slice(0, 12), summary, at: new Date(row.created_at).toISOString(), cached: false };
+  const [row] = await sql`insert into gtip_obligations ${sql({ code: d, items: sql.json(items as never), sources: sql.json(sources.slice(0, 12) as never), summary, ai_model: model, created_by: userId, extra: sql.json(extra as never) })} returning created_at`;
+  return { items, sources: sources.slice(0, 12), summary, extra, at: new Date(row.created_at).toISOString(), cached: false };
 }
 
 /** Ürün fotoğrafından ad, marka, model ve teknik özellik önerisi. Fotoğraf saklanmaz. */
