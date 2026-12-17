@@ -65,9 +65,7 @@ export async function customsPack(f: AnyRec, items: AnyRec[], docs: AnyRec[], ap
     { no: 5, title: 'Navlun faturası', why: fob ? `Teslim şekli ${f.incoterm ?? 'FOB'}: navlun gümrük kıymetine eklenir, faturası istenir.` : 'Navlun satıcıya ait; ayrıca gerekmez.', status: (fob ? 'kontrol' : 'gerekmez') as Step['status'], docs: [], note: fob ? 'Acentadan alıp “Ek belge” olarak yükleyin.' : undefined },
     { no: 6, title: 'Sigorta poliçesi', why: insBuyer ? 'Sigorta bedeli gümrük kıymetine eklenir.' : 'Sigorta satıcıya ait.', status: insBuyer ? st(has('SG')) : 'gerekmez', docs: by('SG') },
     { no: 7, title: 'Menşe şahadetnamesi (Certificate of Origin)', why: needOrigin ? 'İlave gümrük vergisi veya damping menşeye göre uygulandığından istenir.' : 'Menşeye bağlı ek vergi görünmüyor; müşavir isterse ekleyin.', status: needOrigin ? st(has('MS')) : 'kontrol', docs: by('MS') },
-    ...(needTareks ? [{ no: 8, title: 'TAREKS denetim sonucu (referans numarası)', why: `TSE denetimine tabi modeller: ${tareksModels.join(', ')}. Sonuç “uygun” olmadan beyanname kapanmaz.`, status: 'kontrol' as const, docs: [] }] : []),
     ...(gozItems.length ? [{ no: 9, title: 'Gözetim belgesi', why: `Gözetime tabi modeller: ${gozItems.map(i => i.model).join(', ')}. CIF birim kıymeti eşiğin altındaysa Ticaret Bakanlığından alınır.`, status: 'kontrol' as const, docs: [] }] : []),
-    { no: 10, title: 'Müşavire vekaletname / taahhütname', why: 'Müşavirin sizin adınıza işlem yapabilmesi için (genelde bir kez verilir).', status: 'kontrol', docs: [] },
   ] as Step[]).map((x, i) => ({ ...x, no: i + 1 }));
 
   return { needTareks, tareksModels, needOrigin, missingGtip, tse, gumruk, drafts, dateRows, per };
