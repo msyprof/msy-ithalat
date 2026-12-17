@@ -7,17 +7,43 @@ import { measuresFor, measureFacts } from './measures';
 import { KILAVUZ_RULE, GARANTI_RULE, ETIKET_RULE } from './consumer-rules';
 
 const digits = (c: unknown) => String(c ?? '').replace(/\D/g, '');
-export type Rate = { pct: number | null; text: string; list: string; set: string; loaded: string } | null;
+export type Rate = { pct: number | null; text: string; list: string; set: string; loaded: string; approx?: string } | null;
 
 /** GTİP için Çin (Diğer Ülkeler) sütunundaki gümrük vergisi ve ilave gümrük vergisi. */
 export async function dutyFor(code: string) {
   const d = digits(code);
-  const sets = await sql`select id, kind, name, loaded_at from duty_sets where is_active`;
+  const sets = await sql`select id, kind, name, loaded_at from duty_sets where is_active order by kind desc`; // önce rejim, sonra igv
   const out: { gv: Rate; igv: Rate; gvSet: string | null; igvSet: string | null } = { gv: null, igv: null, gvSet: null, igvSet: null };
+  const mk = (r: Record<string, unknown>, s: Record<string, unknown>, approx?: string): Rate => ({ pct: r.rate_pct == null ? null : Number(r.rate_pct), text: String(r.rate_text), list: String(r.list_name), set: String(s.name), loaded: new Date(s.loaded_at as string).toISOString(), approx });
+  // Tarife cetveli (TGTC) ile vergi tablosu farklı tarihlerde yayımlandığında 12'li kod bölünmüş/yeniden numaralanmış olabilir.
+  // O zaman aynı alt pozisyondaki (10, sonra 8 hane) kodlara bakılır; hepsi aynı orandaysa o oran kullanılır.
+  let sibs: string[] | null = null; let sibPrefix = '';
+  const dotted = (p: string) => p.replace(/^(\d{4})(\d{2})?(\d{2})?(\d{2})?$/, (_m, a, b, c, e) => [a, b, c, e].filter(Boolean).join('.'));
   for (const s of sets) {
+    const isRejim = s.kind === 'rejim';
+    if (isRejim) out.gvSet = s.name; else out.igvSet = s.name;
     const [r] = await sql`select rate_text, rate_pct, list_name from duty_rates where set_id = ${s.id} and code = ${d}`;
-    const rate: Rate = r ? { pct: r.rate_pct == null ? null : Number(r.rate_pct), text: r.rate_text, list: r.list_name, set: s.name, loaded: new Date(s.loaded_at).toISOString() } : null;
-    if (s.kind === 'rejim') { out.gv = rate; out.gvSet = s.name; } else { out.igv = rate; out.igvSet = s.name; }
+    let rate: Rate = r ? mk(r, s) : null;
+    if (!r && isRejim && d.length === 12) {
+      for (const len of [10, 8]) {
+        const rows = await sql`select code, rate_text, rate_pct, list_name from duty_rates where set_id = ${s.id} and left(code, ${len}) = ${d.slice(0, len)}`;
+        if (!rows.length) continue;
+        sibs = rows.map(x => x.code as string); sibPrefix = d.slice(0, len);
+        const uniq = [...new Set(rows.map(x => String(x.rate_text)))];
+        rate = uniq.length === 1
+          ? mk(rows[0], s, `Bu GTİP vergi tablosunda eski numarasıyla yer alıyor; ${dotted(sibPrefix)} altındaki ${rows.length} kodun hepsinde oran aynı (%${rows[0].rate_text}).`)
+          : { pct: null, text: uniq.join(' / '), list: String(rows[0].list_name), set: s.name, loaded: new Date(s.loaded_at).toISOString(), approx: `Bu GTİP vergi tablosunda yok; ${dotted(sibPrefix)} altındaki kodlarda oranlar farklı (${rows.map(x => `${x.code}: %${x.rate_text}`).join(', ')}). Müşavirle teyit edip yazın.` };
+        break;
+      }
+    }
+    if (!r && !isRejim && sibs) {
+      // İGV listesinde olmayan kod İGV'siz demektir; ama kod numarası değiştiyse eski kardeş kodlara bakılır
+      const rows = await sql`select code, rate_text, rate_pct, list_name from duty_rates where set_id = ${s.id} and code = any(${sibs})`;
+      const uniq = [...new Set(rows.map(x => String(x.rate_text)))];
+      if (rows.length === sibs.length && uniq.length === 1) rate = mk(rows[0], s, `Eski numaralı ${rows.length} kodun hepsi İGV listesinde (%${rows[0].rate_text}).`);
+      else if (rows.length) rate = { pct: null, text: uniq.join(' / '), list: String(rows[0].list_name), set: s.name, loaded: new Date(s.loaded_at).toISOString(), approx: `Eski numaralı kodların bir kısmı İGV listesinde (${rows.map(x => `${x.code}: %${x.rate_text}`).join(', ')}). Müşavirle teyit edip yazın.` };
+    }
+    if (isRejim) out.gv = rate; else out.igv = rate;
   }
   return out;
 }
