@@ -49,13 +49,14 @@ export async function feasibilityData(code: string, container: string, model = '
   // Her kaynağa 7 sn süre sınırı: biri cevap vermezse (ör. TCMB) diğerleri yine gelir, sayfa askıda kalmaz
   const limit = <T,>(p: Promise<T>, ms = 7000) => Promise.race([p, new Promise<never>((_, rej) => setTimeout(() => rej(new Error('zaman aşımı (kaynak cevap vermedi)')), ms))]);
   const safe = async <T,>(label: string, f: () => Promise<T>, fb: T): Promise<T> => { try { return await limit(f()); } catch (e) { console.error('fizibilite', label, e); errors.push(`${label}: ${String((e as Error).message ?? e).slice(0, 160)}`); return fb; } };
-  const [duty, costs, fx, product, measures] = await Promise.all([
-    safe('Vergi oranları', () => dutyFor(code), { gv: null, igv: null, gvSet: null, igvSet: null }),
-    safe('Masraf geçmişi', () => costDefaults(container), { avg: {}, avgUsd: {}, files: 0, sameType: false }),
-    safe('TCMB kuru', () => tcmbUsd(), null),
-    safe('Ürün bilgisi', () => productDefaults(model), null),
-    safe('Damping/gözetim listeleri', () => measuresFor(code), null),
-  ]);
+  // Veritabanı sorguları SIRAYLA: Supabase bağlantı havuzu tek bağlantıda aynı anda gönderilen (pipeline) sorgularda takılıyor.
+  // TCMB kuru veritabanına bağlı olmadığından paralel alınır.
+  const fxP = safe('TCMB kuru', () => tcmbUsd(), null);
+  const duty = await safe('Vergi oranları', () => dutyFor(code), { gv: null, igv: null, gvSet: null, igvSet: null });
+  const costs = await safe('Masraf geçmişi', () => costDefaults(container), { avg: {}, avgUsd: {}, files: 0, sameType: false });
+  const product = await safe('Ürün bilgisi', () => productDefaults(model), null);
+  const measures = await safe('Damping/gözetim listeleri', () => measuresFor(code), null);
+  const fx = await fxP;
   return { duty, costs, fx, product, measures, errors };
 }
 export async function researchObligations(code: string, name: string, specs: string, fresh = false) {
