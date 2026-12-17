@@ -4,7 +4,9 @@ import { sql } from '@/lib/db';
 import { can } from '@/lib/roles';
 import { loadAll } from '@/lib/files';
 import { PageHead, StatusPill, Empty } from '@/components/ui';
-import { STATUS, fmtUsd, fmtDate, daysUntil, num } from '@/lib/domain';
+import { STATUS, fmtUsd, fmtDate, daysUntil, num, todayIst } from '@/lib/domain';
+import { docReminder } from '@/lib/declaration';
+import { ceCoverage } from '@/lib/doccompare';
 
 type Alert = { r: boolean; t: string; s: string; href: string };
 export default async function Panel() {
@@ -21,13 +23,17 @@ export default async function Panel() {
     for (const c of x.A.labelBad) alerts.push({ r: false, t: `${no}: ${c.doc} · ${c.label} eksik`, s: 'Etiket incelemesi', href: base + 'kontrol' });
     for (const p of x.payments) { const d = daysUntil(p.due_date); if (!p.paid_at && d != null && d <= 10) alerts.push({ r: d <= 5, t: `${no}: ${p.kind === 'kapora' ? 'Kapora' : p.kind === 'bakiye' ? 'Bakiye' : 'Ödeme'} ${d < 0 ? `${-d} gün gecikti` : `${d} gün içinde`}`, s: `${x.f.short_name} · ${fmtUsd(p.amount)} · vade ${fmtDate(p.due_date)}`, href: base + 'odemeler' }); }
     if (x.f.status === 4 && x.f.eta && (daysUntil(x.f.eta) ?? 0) < -3) alerts.push({ r: false, t: `${no}: ${-(daysUntil(x.f.eta) ?? 0)} gündür limanda`, s: 'Ardiye süresine dikkat; belgeleri müşavire iletin.', href: base + 'gumruk' });
+    { const cov = ceCoverage(x.items, x.docs); const rem = cov.length ? docReminder(x.f, todayIst(), cov.every(c => c.doc)) : null; const miss = cov.filter(c => !c.doc).map(c => c.model);
+      if (rem === 'hazirla') alerts.push({ r: true, t: `${no}: yüklemeden önce uygunluk beyanı hazırlayın`, s: `İmzalı beyanı olmayan: ${miss.join(', ')}. Taslak hazır; üreticiye yüklemeden önce imzalatın.`, href: `/dosyalar/${no}/beyan` });
+      if (rem === 'eksik') alerts.push({ r: true, t: `${no}: limana yaklaşıyor, imzalı uygunluk beyanı eksik`, s: `${miss.join(', ')} · TSE başvurusu ve gümrük belgelerini kontrol edin.`, href: base + 'tse' }); }
     const err = x.docs.filter(d => d.ai_status === 'hata').length; if (err) alerts.push({ r: false, t: `${no}: ${err} belge okunamadı`, s: 'Belgeyi yeniden okutun veya değerleri elle girin.', href: base + 'belgeler' });
   }
   const [ta] = await sql`select count(*)::int as n from tariff_alerts where resolved_at is null`;
   if (ta?.n) alerts.push({ r: true, t: `Tarife değişikliği: ${ta.n} üründe GTİP yeniden kontrol edilmeli`, s: 'Yeni tarife cetvelinde kodu değişen veya kalkan ürünler var. Kodlar otomatik değiştirilmedi.', href: '/gumruk' });
   const [tv] = await sql`select count(*)::int as n from tariff_versions where is_active`;
   if (!tv?.n) alerts.push({ r: false, t: 'Resmî tarife cetveli henüz yüklenmedi', s: 'GTİP kontrolünün çalışması için Gümrük ve GTİP sayfasından cetveli yükleyin.', href: '/gumruk' });
-  alerts.sort((a, b) => Number(b.r) - Number(a.r));
+  // Genel (tarife) uyarıları önce, sonra kırmızılar; liste kısaltılsa bile görünür kalsınlar
+  alerts.sort((a, b) => Number(!b.href.startsWith('/dosyalar')) - Number(!a.href.startsWith('/dosyalar')) || Number(b.r) - Number(a.r));
   const active = all.filter(x => x.f.status < 6), sea = all.filter(x => x.f.status === 3 || x.f.status === 4);
   const openPays = all.flatMap(x => x.payments.filter(p => !p.paid_at).map(p => ({ p, x }))).sort((a, b) => String(a.p.due_date ?? '9').localeCompare(String(b.p.due_date ?? '9')));
   return (<>
@@ -42,7 +48,7 @@ export default async function Panel() {
     <div className="stp">{STATUS.map((s, i) => { const c = all.filter(x => x.f.status === i).length; return <Link key={s} href={`/dosyalar?durum=${i}`} className={c && i < 6 ? 'h' : ''}><b>{c}</b>{s}</Link>; })}</div>
     <div className="g2">
       <div className="card"><h2 style={{ display: 'flex', justifyContent: 'space-between' }}>Dikkat gerektirenler <span className={'pill ' + (alerts.length ? 'r' : 'ok')}>{alerts.length}</span></h2>
-        {!alerts.length ? <Empty>Her şey yolunda görünüyor.</Empty> : alerts.slice(0, 14).map((a, i) => <Link key={i} className={'al' + (a.r ? ' r' : '')} href={a.href}><i /><div><b>{a.t}</b><span>{a.s}</span></div></Link>)}</div>
+        {!alerts.length ? <Empty>Her şey yolunda görünüyor.</Empty> : alerts.slice(0, 20).map((a, i) => <Link key={i} className={'al' + (a.r ? ' r' : '')} href={a.href}><i /><div><b>{a.t}</b><span>{a.s}</span></div></Link>)}</div>
       <div className="card"><h2 style={{ display: 'flex', justifyContent: 'space-between' }}>Yaklaşan ödemeler {can(me.role, 'odeme') && <Link className="btn sm" href="/odemeler">Tümü</Link>}</h2>
         {!openPays.length ? <Empty>Bekleyen ödeme yok.</Empty> : <div className="scroll"><table className="t"><thead><tr><th>Dosya</th><th>Tür</th><th className="n">Tutar</th><th>Vade</th></tr></thead><tbody>
           {openPays.slice(0, 6).map(({ p, x }) => { const d = daysUntil(p.due_date); return <tr key={p.id}><td><Link className="rowlink" href={`/dosyalar/${x.f.file_no}?sekme=odemeler`}>{x.f.file_no}</Link><div className="sml muted">{x.f.short_name}</div></td><td>{p.kind === 'kapora' ? 'Kapora' : p.kind === 'bakiye' ? 'Bakiye' : 'Diğer'}</td><td className="n">{fmtUsd(p.amount)}</td>

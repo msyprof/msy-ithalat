@@ -1,0 +1,99 @@
+'use client';
+import { useMemo, useState } from 'react';
+import ActionForm from '@/components/ActionForm';
+import { saveDraft } from './actions';
+import { checkDates, dirName, trDate, type Draft } from '@/lib/declaration';
+
+type Win = { lo: string | null; hi: string | null; suggest: string | null };
+const lines = (s: string) => s.split('\n').map(x => x.trim()).filter(Boolean);
+
+export default function DocDraftEditor({ no, today, draft, window: w, signed, saved, importer }: {
+  no: string; today: string; draft: Draft; window: Win; signed: { id: string; name: string } | null;
+  saved: { date: string | null; fields: Record<string, string> } | null; importer: Record<string, string> | null;
+}) {
+  const sf = saved?.fields ?? {};
+  // Beyan imzalandığı gün tarihlenir: varsayılan bugün. Mal gemiye yüklendiyse yeni beyana yükleme öncesi tarih verilmez (geriye tarih atılmaz).
+  const shipD = draft.dates.bl ?? draft.dates.etd;
+  const sug = shipD && today > shipD ? '' : today;
+  const [v, setV] = useState({
+    manufacturer: sf.manufacturer ?? draft.manufacturer, address: sf.address ?? draft.address, productName: sf.productName ?? draft.productName,
+    brand: sf.brand ?? draft.brand, model: sf.model ?? draft.model, serial: sf.serial ?? '', year: sf.year ?? today.slice(0, 4),
+    directives: sf.directives ?? draft.directives.map(d => dirName(d)[0]).join('\n'),
+    standards: sf.standards ?? draft.standards.join('\n'),
+    basis: sf.basis ?? draft.basis.map(b => `${b.kind}: ${b.no}${b.issuer ? ' – ' + b.issuer : ''}${b.date ? ' (' + trDate(b.date) + ')' : ''}`).join('\n'),
+    place: sf.place ?? '', signName: sf.signName ?? draft.refDoc?.signatory ?? '', signTitle: sf.signTitle ?? 'General Manager', docNo: sf.docNo ?? `DoC-${draft.model}-${today.slice(0, 4)}`,
+  });
+  const [date, setDate] = useState(saved?.date ?? sug ?? '');
+  const [imp, setImp] = useState({ unvan: 'MSY Professional', adres: '', tel: '', eposta: '', web: '', vergi: '', ...(importer ?? {}) });
+  const set = (k: keyof typeof v) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setV({ ...v, [k]: e.target.value });
+  const setI = (k: keyof typeof imp) => (e: React.ChangeEvent<HTMLInputElement>) => setImp({ ...imp, [k]: e.target.value });
+  const rows = useMemo(() => checkDates(draft.dates, date || null, today), [draft.dates, date, today]);
+  const bad = rows.some(r => r.status === 'bad') || !lines(v.directives).length;
+  const ship = shipD;
+  const lateNow = !!ship && today > ship;
+
+  const inp = (k: keyof typeof v, label: string, wide = false) => <div className={wide ? 'full' : ''}><label htmlFor={'dd-' + k}>{label}</label><input id={'dd-' + k} className="fi" value={v[k]} onChange={set(k)} /></div>;
+  const ta = (k: keyof typeof v, label: string) => <div className="full"><label htmlFor={'dd-' + k}>{label}</label><textarea id={'dd-' + k} className="fi" rows={Math.max(3, lines(v[k]).length + 1)} value={v[k]} onChange={set(k)} /></div>;
+
+  return (<div className="dd-grid">
+    <div className="no-print">
+      {signed && <div className="amsg o" style={{ maxWidth: 'none', marginTop: 0, marginBottom: 12 }}>Bu model için dosyada imzalı beyan var: <a href={`/belge/${signed.id}`} target="_blank" rel="noopener noreferrer">{signed.name}</a>. Taslak yalnızca yeni beyan gerekirse kullanılır.</div>}
+      {lateNow && <div className="amsg e" style={{ maxWidth: 'none', marginTop: 0, marginBottom: 12 }}>Mal {trDate(ship)} tarihinde gemiye yüklenmiş. Bugün hazırlanan bir beyana yükleme öncesi tarih yazmak geriye tarih atmak olur ve kabul edilmez. Üreticiden, yüklemeden önce imzaladığı beyanın aslını isteyin ve “Belgeler” sekmesine yükleyin.</div>}
+      <div className="card">
+        <h2>Tarih</h2>
+        <div className="form-grid">
+          <div><label htmlFor="dd-date">Beyan tarihi</label><input id="dd-date" type="date" className="fi" value={date} max={today} disabled={lateNow} onChange={e => setDate(e.target.value)} /></div>
+          <div className="sml" style={{ alignSelf: 'end' }}>Uygun aralık: <b>{trDate(w.lo)}</b> (son sertifika/rapor) – <b>{trDate(w.hi)}</b> (fatura / gemiye yükleme)</div>
+        </div>
+        <table className="t" style={{ marginTop: 10 }}><tbody>{rows.map((r, i) => <tr key={i}><td><b>{r.label}</b><div className="sml">{r.note}</div></td><td><span className={'pill ' + (r.status === 'ok' ? 'ok' : r.status === 'bad' ? 'r' : 'w')}>{r.status === 'ok' ? 'Uygun' : r.status === 'bad' ? 'Aykırı' : 'Kontrol et'}</span></td></tr>)}</tbody></table>
+      </div>
+      <div className="card" style={{ marginTop: 12 }}>
+        <h2>Üretici ve ürün</h2>
+        <div className="form-grid">{inp('manufacturer', 'Üretici unvanı', true)}{inp('address', 'Üretici adresi', true)}{inp('productName', 'Ürün adı (İngilizce)', true)}{inp('brand', 'Marka')}{inp('model', 'Model / tip')}{inp('serial', 'Seri no aralığı / parti')}{inp('year', 'Üretim yılı')}</div>
+        {draft.suggested && <div className="amsg w" style={{ marginTop: 8 }}>Dosyada bu model için sertifika veya onaylı beyan olmadığından yönetmelik ve standartlar GTİP araştırmasının önerisinden alındı. Tedarikçinin test raporlarıyla karşılaştırıp düzeltin.</div>}
+        {!lines(v.directives).length && <div className="amsg e" style={{ marginTop: 8 }}>Yönetmelik listesi boş. Ürün kartında zorunlu direktifleri seçin, CE / test raporunu yükleyin ya da bu ürünün GTİP'ini “Gümrük ve GTİP” sayfasında sorgulayın.</div>}
+        <div className="form-grid" style={{ marginTop: 8 }}>{ta('directives', 'Direktif / yönetmelikler (her satıra bir)')}{ta('standards', 'Uyumlaştırılmış standartlar (her satıra bir, yılıyla)')}{ta('basis', 'Dayanak sertifika ve test raporları')}</div>
+        <div className="form-grid" style={{ marginTop: 8 }}>{inp('docNo', 'Beyan no')}{inp('place', 'Düzenlendiği yer (şehir, ülke)')}{inp('signName', 'İmzalayan (üretici yetkilisi)')}{inp('signTitle', 'Görevi')}</div>
+      </div>
+      <div className="card" style={{ marginTop: 12 }}>
+        <h2>İthalatçı (sizin firma bilgileriniz)</h2>
+        <div className="form-grid">
+          <div><label htmlFor="im-u">Unvan</label><input id="im-u" className="fi" value={imp.unvan} onChange={setI('unvan')} /></div>
+          <div className="full"><label htmlFor="im-a">Adres</label><input id="im-a" className="fi" value={imp.adres} onChange={setI('adres')} /></div>
+          <div><label htmlFor="im-t">Telefon</label><input id="im-t" className="fi" value={imp.tel} onChange={setI('tel')} /></div>
+          <div><label htmlFor="im-e">E-posta</label><input id="im-e" className="fi" value={imp.eposta} onChange={setI('eposta')} /></div>
+          <div><label htmlFor="im-w">Web</label><input id="im-w" className="fi" value={imp.web} onChange={setI('web')} /></div>
+        </div>
+        <p className="sml muted" style={{ marginBottom: 0 }}>Bir kez kaydedince tüm dosyalarda kullanılır.</p>
+      </div>
+      <ActionForm action={saveDraft} submit="Taslağı kaydet">
+        <input type="hidden" name="no" value={no} /><input type="hidden" name="model" value={draft.model} /><input type="hidden" name="doc_date" value={date} />
+        <input type="hidden" name="fields" value={JSON.stringify(v)} /><input type="hidden" name="importer" value={JSON.stringify(imp)} />
+      </ActionForm>
+      <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+        <button type="button" className="btn k" disabled={bad || !date || lateNow} onClick={() => window.print()}>Yazdır / PDF olarak kaydet</button>
+        {(bad || !date || lateNow) && <span className="sml" style={{ color: 'var(--rk)' }}>{lateNow ? 'Mal yüklendikten sonra yeni beyan basılamaz.' : 'Tarih kurallara aykırıyken yazdırılamaz.'}</span>}
+      </div>
+      <p className="sml muted">Beyan üreticinin belgesidir: üretici yetkilisi imzalar ve kaşeler. Taslağı tedarikçinize gönderin, imzalı halini yüklemeden önce tarihiyle birlikte “Belgeler” sekmesine ekleyin.</p>
+    </div>
+
+    <div className="doc-a4" aria-label="Uygunluk beyanı önizleme">
+      <div className="doc-h"><div>EU DECLARATION OF CONFORMITY</div><div className="tr">AB UYGUNLUK BEYANI</div><div className="doc-no">No: {v.docNo}</div></div>
+      <ol className="doc-ol">
+        <li><b>Product / Ürün:</b> {v.productName || '…'}<br /><b>Brand / Marka:</b> {v.brand || '…'} · <b>Model / Type:</b> {v.model}{v.serial ? <> · <b>Serial / Batch:</b> {v.serial}</> : null} · <b>Year / Yıl:</b> {v.year}</li>
+        <li><b>Manufacturer / Üretici:</b> {v.manufacturer || '…'}<br />{v.address || 'Address / Adres: …'}</li>
+        <li><b>Importer in Türkiye / Türkiye'deki ithalatçı:</b> {imp.unvan || '…'}{imp.adres ? <>, {imp.adres}</> : null}{imp.tel ? <> · Tel: {imp.tel}</> : null}{imp.eposta ? <> · {imp.eposta}</> : null}</li>
+        <li>This declaration of conformity is issued under the sole responsibility of the manufacturer.<br /><span className="tr">Bu uygunluk beyanı yalnızca üreticinin sorumluluğu altında düzenlenmiştir.</span></li>
+        <li>The object of the declaration described above is in conformity with the relevant Union harmonisation legislation:<br /><span className="tr">Yukarıda tanımlanan beyan konusu ürün aşağıdaki ilgili mevzuata uygundur:</span>
+          <ul>{lines(v.directives).map((d, i) => <li key={i}>{d}{dirName(d)[1] !== d ? <span className="tr"> — {dirName(d)[1]}</span> : null}</li>)}</ul></li>
+        <li>References to the relevant harmonised standards used / Uygulanan uyumlaştırılmış standartlar:<ul>{lines(v.standards).map((d, i) => <li key={i}>{d}</li>)}</ul></li>
+        {lines(v.basis).length > 0 && <li>Certificates and test reports / Sertifika ve test raporları:<ul>{lines(v.basis).map((d, i) => <li key={i}>{d}</li>)}</ul></li>}
+      </ol>
+      <div className="doc-sign">
+        <div>Signed for and on behalf of / Adına imzalayan: <b>{v.manufacturer || '…'}</b></div>
+        <div>Place and date of issue / Yer ve tarih: <b>{v.place || '…'}, {date ? trDate(date) : '…'}</b></div>
+        <div className="sig-row"><div>Name, function / Ad, görev:<br /><b>{v.signName || '…'}</b>, {v.signTitle}</div><div className="sig-box">Signature and company stamp<br />İmza ve kaşe</div></div>
+      </div>
+    </div>
+  </div>);
+}

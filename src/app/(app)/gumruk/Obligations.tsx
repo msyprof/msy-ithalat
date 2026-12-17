@@ -1,7 +1,9 @@
 'use client';
 import { useEffect, useRef, useState, useTransition } from 'react';
 import { measuresCheck, researchObligations, startObligationsJob, ugdCheck } from './actions';
-import LabelSample from '@/components/LabelSample';
+import LabelSample, { CartonSample } from '@/components/LabelSample';
+const onCarton = (w: string) => /koli|ambalaj|dış/.test(w.toLocaleLowerCase('tr'));
+const onProduct = (w: string) => /ürün/.test(w.toLocaleLowerCase('tr')) || !/koli|ambalaj|dış|kılavuz/.test(w.toLocaleLowerCase('tr'));
 import { waitJob } from '@/lib/job-client';
 
 type R = NonNullable<Awaited<ReturnType<typeof researchObligations>>['ok']>; // aynı yapı arka plan işinden de döner
@@ -69,10 +71,13 @@ export default function Obligations({ code, name, specs, model = '', brand = '' 
         <h3 style={{ fontSize: 15, margin: '0 0 4px' }}>Etiket gereksinimleri: {r.extra.label.required ? <span className="pill r">Zorunlu</span> : <span className="pill n">Zorunlu değil</span>}</h3>
         {r.extra.label.notes && <p className="sml" style={{ margin: '2px 0 6px' }}>{r.extra.label.notes}</p>}
         {r.extra.label.marks.length > 0 && <p className="sml" style={{ margin: '2px 0 6px' }}><b>İşaretler:</b> {r.extra.label.marks.join(' · ')}</p>}
-        {r.extra.label.fields.length > 0 && <div className="scroll"><table className="t"><thead><tr><th>Bilgi</th><th>Örnek</th><th>Nerede</th><th>Dayanak</th></tr></thead><tbody>
-          {r.extra.label.fields.map((x, i) => <tr key={i}><td className="sml"><b>{x.field}</b></td><td className="sml">{x.example}</td><td className="sml">{x.where}</td><td className="sml muted">{x.basis}</td></tr>)}
-        </tbody></table></div>}
-        {r.extra.label.required && <><h3 style={{ fontSize: 14, margin: '12px 0 0' }}>Örnek etiket</h3><LabelSample label={r.extra.label} name={name} model={model} brand={brand} code={code.replace(/^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})$/, '$1.$2.$3.$4.$5')} /></>}
+        {([['Ürünün üzerinde (ürün etiketi / plaka)', r.extra.label.fields.filter(x => onProduct(x.where))], ['Koli (dış ambalaj) üzerinde', r.extra.label.fields.filter(x => onCarton(x.where))], ['Kullanım kılavuzunda', r.extra.label.fields.filter(x => /kılavuz/.test(x.where.toLocaleLowerCase('tr')) && !onCarton(x.where))]] as const).filter(([, l]) => l.length).map(([h, l]) => <div key={h} style={{ marginTop: 8 }}><h4 style={{ margin: '0 0 4px', fontSize: 13.5 }}>{h}</h4><div className="scroll"><table className="t"><thead><tr><th>Bilgi</th><th>Örnek</th><th>Dayanak</th></tr></thead><tbody>
+          {l.map((x, i) => <tr key={i}><td className="sml"><b>{x.field}</b></td><td className="sml">{x.example}</td><td className="sml muted">{x.basis}</td></tr>)}
+        </tbody></table></div></div>)}
+        {r.extra.label.required && <div className="lbl2">
+          <div><h3 style={{ fontSize: 14, margin: '12px 0 0' }}>Örnek ürün etiketi</h3><LabelSample label={{ ...r.extra.label, fields: r.extra.label.fields.filter(x => onProduct(x.where)) }} name={name} model={model} brand={brand} code={code.replace(/^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})$/, '$1.$2.$3.$4.$5')} /></div>
+          <div><h3 style={{ fontSize: 14, margin: '12px 0 0' }}>Örnek koli etiketi</h3><CartonSample label={r.extra.label} name={name} model={model} brand={brand} /></div>
+        </div>}
       </div>}
       {r.sources.length > 0 && <details style={{ marginTop: 6 }}><summary className="sml" style={{ cursor: 'pointer' }}>Okunan resmî kaynaklar ({r.sources.length})</summary><ul className="sml">{r.sources.map(s => <li key={s.url}><a href={s.url} target="_blank" rel="noopener noreferrer">{s.title}</a></li>)}</ul></details>}
       <div className="sml muted">Araştırma tarihi: {new Date(r.at).toLocaleString('tr-TR')}{(r as { cached?: boolean }).cached ? ' (kayıtlı sonuç)' : ''}</div>

@@ -19,7 +19,7 @@ export const ACTION_LABELS: Record<string, string> = {
   tedarikci_eklendi: 'Tedarikçi eklendi', tedarikci_guncellendi: 'Tedarikçi güncellendi',
   urun_eklendi: 'Ürün eklendi', urun_guncellendi: 'Ürün güncellendi',
   dosya_olusturuldu: 'İthalat dosyası oluşturuldu', dosya_guncellendi: 'İthalat dosyası güncellendi',
-  durum_degisti: 'Dosya durumu değişti', kalem_guncellendi: 'Ürün kalemleri güncellendi',
+  durum_degisti: 'Dosya durumu değişti', kalem_guncellendi: 'Ürün kalemleri güncellendi', beyan_taslagi_kaydedildi: 'Uygunluk beyanı taslağı kaydedildi', musavir_paketi_indirildi: 'Müşavir belge paketi indirildi',
   belge_yuklendi: 'Belge yüklendi', belge_goruntulendi: 'Belge açıldı', belge_silindi: 'Belge çöp kutusuna taşındı', belge_geri_alindi: 'Belge çöp kutusundan geri alındı',
   belge_okundu: 'Belge yapay zekâ ile okundu', belge_okunamadi: 'Belge okunamadı', okunan_deger_duzeltildi: 'Okunan değer elle düzeltildi',
   kontrol_karari: 'Tutarsızlık kararı verildi',

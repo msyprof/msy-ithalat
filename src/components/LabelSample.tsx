@@ -13,7 +13,7 @@ const wrap = (s: string, max: number) => { const out: string[] = []; let line = 
 export default function LabelSample({ label, name, model, brand, code }: { label: LabelData; name: string; model: string; brand: string; code: string }) {
   const [imp, setImp] = useState({ unvan: 'MSY Professional', adres: '', tel: '', web: '' });
   useEffect(() => { try { const x = localStorage.getItem(KEY); if (x) setImp(o => ({ ...o, ...JSON.parse(x) })); } catch { /* tarayıcı saklamaya izin vermiyor */ } }, []);
-  const save = (k: keyof typeof imp) => (e: React.ChangeEvent<HTMLInputElement>) => { const v = { ...imp, [k]: e.target.value }; setImp(v); try { localStorage.setItem(KEY, JSON.stringify(v)); } catch { /* yok say */ } };
+  const save = (k: keyof typeof imp) => (e: React.ChangeEvent<HTMLInputElement>) => { const v = { ...imp, [k]: e.target.value }; setImp(v); try { localStorage.setItem(KEY, JSON.stringify(v)); } catch { /* yok say */ } window.dispatchEvent(new CustomEvent('msy-ithalatci', { detail: v })); };
   const svgRef = useRef<SVGSVGElement>(null);
   const marks = label.marks.map(m => m.toUpperCase());
   const has = (re: RegExp) => marks.some(m => re.test(m));
@@ -69,6 +69,61 @@ export default function LabelSample({ label, name, model, brand, code }: { label
       <button type="button" className="btn sm k" onClick={png}>Etiketi indir (PNG)</button>
       <button type="button" className="btn sm" onClick={svgDl}>SVG indir (matbaa için)</button>
       <span className="sml muted" style={{ alignSelf: 'center' }}>İthalatçı bilgileri bu tarayıcıda hatırlanır. “…” olan yerleri ürün bilgisine göre doldurun.</span>
+    </div>
+  </div>);
+}
+
+/** Koli (dış ambalaj) etiketi örneği: çeki listesiyle aynı bilgiler + taşıma işaretleri. */
+export function CartonSample({ label, name, model, brand }: { label: LabelData; name: string; model: string; brand: string }) {
+  const [imp, setImp] = useState({ unvan: 'MSY Professional', adres: '', tel: '', web: '' });
+  const [c, setC] = useState({ upc: '', gw: '', nw: '', dim: '', lot: '' });
+  useEffect(() => { try { const x = localStorage.getItem(KEY); if (x) setImp(o => ({ ...o, ...JSON.parse(x) })); } catch { /* yok say */ }
+    // Ürün etiketindeki ithalatçı bilgisi değişince koli etiketi de güncellenir
+    const h = (e: Event) => setImp(o => ({ ...o, ...(e as CustomEvent).detail })); window.addEventListener('msy-ithalatci', h); return () => window.removeEventListener('msy-ithalatci', h); }, []);
+  const setF = (k: keyof typeof c) => (e: React.ChangeEvent<HTMLInputElement>) => setC({ ...c, [k]: e.target.value });
+  const marks = label.marks.map(m => m.toUpperCase()); const ce = marks.some(m => /^CE|CE /.test(m)); const weee = marks.some(m => /AEEE|WEEE|ÇÖP|BIN/.test(m));
+  const W = 640; const parts: string[] = [];
+  const t = (x: number, y: number, s: string, size = 14, weight = 400, anchor = 'start', fill = '#111') => parts.push(`<text x="${x}" y="${y}" font-size="${size}" font-weight="${weight}" fill="${fill}" text-anchor="${anchor}" font-family="Arial, Helvetica, sans-serif">${esc(s)}</text>`);
+  parts.push(`<rect x="0" y="0" width="${W}" height="56" fill="#111"/>`); t(20, 37, (brand || imp.unvan || '').toUpperCase(), 24, 800, 'start', '#fff'); t(W - 20, 37, `MODEL: ${model || '…'}`, 20, 800, 'end', '#fff');
+  let y = 84; t(20, y, name.slice(0, 64), 15, 700); y += 30;
+  const row = (a: string, b: string, a2: string, b2: string) => { t(20, y, a, 12, 700, 'start', '#444'); t(150, y, b, 15, 700); t(340, y, a2, 12, 700, 'start', '#444'); t(460, y, b2, 15, 700); y += 28; };
+  row('KOLİ İÇİ / QTY', c.upc ? `${c.upc} adet / pcs` : '… adet / pcs', 'KOLİ NO / C/NO', '…… / ……');
+  row('BRÜT / G.W.', c.gw ? `${c.gw} kg` : '… kg', 'NET / N.W.', c.nw ? `${c.nw} kg` : '… kg');
+  row('ÖLÇÜ / MEAS.', c.dim ? `${c.dim} cm` : '… × … × … cm', 'PARTİ / LOT', c.lot || '…');
+  parts.push(`<line x1="20" y1="${y - 8}" x2="${W - 20}" y2="${y - 8}" stroke="#ccc"/>`); y += 12;
+  t(20, y, 'İthalatçı / Importer:', 12, 700, 'start', '#444'); t(170, y, imp.unvan || '…', 13, 700); y += 17;
+  for (const ln of wrap(imp.adres || 'Adres: …', 64)) { t(170, y, ln, 12); y += 16; }
+  t(20, y + 6, 'Menşei / Made in: Çin Halk Cumhuriyeti / CHINA', 13, 700); y += 30;
+  // Taşıma işaretleri (ISO 780 benzeri sade çizimler) ve varsa CE / AEEE
+  const by = y; let x = 20; const B = 56;
+  const box = (inner: string, cap: string) => { parts.push(`<g transform="translate(${x},${by})"><rect width="${B}" height="${B}" fill="#fff" stroke="#111" stroke-width="1.6"/>${inner}</g>`); t(x + B / 2, by + B + 13, cap, 9, 400, 'middle', '#444'); x += B + 14; };
+  box(`<g stroke="#111" stroke-width="3" fill="#111"><path d="M18 46V18M38 46V18" fill="none"/><path d="M10 22l8-12 8 12zM30 22l8-12 8 12z"/></g><rect x="10" y="47" width="36" height="3" fill="#111"/>`, 'Bu taraf yukarı');
+  box(`<g fill="none" stroke="#111" stroke-width="2.6"><path d="M8 28a20 20 0 0 1 40 0z" fill="#111"/><path d="M28 28v16a5 5 0 0 1-10 0"/></g><g fill="#111"><circle cx="14" cy="10" r="2"/><circle cx="24" cy="6" r="2"/><circle cx="40" cy="9" r="2"/></g>`, 'Nemden koru');
+  box(`<g fill="none" stroke="#111" stroke-width="2.6"><path d="M17 8h22l-2 16a9 9 0 0 1-18 0z"/><path d="M28 33v13M20 46h16"/><path d="M26 9l3 7-4 4 3 6"/></g>`, 'Kırılabilir');
+  if (ce) box(`<text x="28" y="38" font-size="30" text-anchor="middle" font-family="Arial">CE</text>`, 'CE');
+  if (weee) box(`<g stroke="#111" stroke-width="2.2" fill="none"><path d="M17 16h22l-3 26H20z"/><path d="M14 16h28M24 16v-4h8v4"/><path d="M10 8l36 42M46 8L10 50"/></g>`, 'Ayrı topla');
+  box(`<g fill="none" stroke="#111" stroke-width="2.6"><path d="M28 10l10 17H18z"/><path d="M12 44l9-15M44 44H25M35 29l9 15"/></g><text x="28" y="54" font-size="8" text-anchor="middle" font-family="Arial">PAP 20</text>`, 'Geri kazanım');
+  const H = by + B + 30;
+  t(W - 20, H - 8, 'Örnek koli etiketidir · çeki listesiyle aynı olmalı', 9, 400, 'end', '#999');
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"><rect width="${W}" height="${H}" fill="#fff" stroke="#111" stroke-width="2"/>${parts.join('')}</svg>`;
+  const file = `koli-etiketi-${(model || 'urun').replace(/[^\w-]+/g, '_')}`;
+  const dl = (href: string, n: string) => { const a = document.createElement('a'); a.href = href; a.download = n; document.body.appendChild(a); a.click(); a.remove(); };
+  const png = () => { const img = new Image(); img.onload = () => { const cv = document.createElement('canvas'); cv.width = W * 3; cv.height = H * 3; const g = cv.getContext('2d')!; g.scale(3, 3); g.drawImage(img, 0, 0); cv.toBlob(b => { if (b) { const u = URL.createObjectURL(b); dl(u, file + '.png'); setTimeout(() => URL.revokeObjectURL(u), 2000); } }); }; img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg); };
+  const svgDl = () => { const u = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' })); dl(u, file + '.svg'); setTimeout(() => URL.revokeObjectURL(u), 2000); };
+  return (<div style={{ marginTop: 10 }}>
+    <div className="form-grid" style={{ marginBottom: 8 }}>
+      <div><label htmlFor="kl-u">Koli içi adet</label><input id="kl-u" className="fi" inputMode="numeric" value={c.upc} onChange={setF('upc')} /></div>
+      <div><label htmlFor="kl-g">Brüt kg</label><input id="kl-g" className="fi" inputMode="decimal" value={c.gw} onChange={setF('gw')} /></div>
+      <div><label htmlFor="kl-n">Net kg</label><input id="kl-n" className="fi" inputMode="decimal" value={c.nw} onChange={setF('nw')} /></div>
+      <div><label htmlFor="kl-d">Koli ölçüsü (cm)</label><input id="kl-d" className="fi" placeholder="60×40×35" value={c.dim} onChange={setF('dim')} /></div>
+      <div><label htmlFor="kl-l">Parti / lot no</label><input id="kl-l" className="fi" value={c.lot} onChange={setF('lot')} /></div>
+    </div>
+    <div className="scroll" style={{ background: '#f3f3f3', padding: 10, borderRadius: 8 }}>
+      <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', maxWidth: W, height: 'auto', display: 'block', margin: '0 auto' }} dangerouslySetInnerHTML={{ __html: svg.replace(/^<svg[^>]*>|<\/svg>$/g, '') }} />
+    </div>
+    <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
+      <button type="button" className="btn sm k" onClick={png}>Koli etiketini indir (PNG)</button>
+      <button type="button" className="btn sm" onClick={svgDl}>SVG indir (matbaa için)</button>
     </div>
   </div>);
 }

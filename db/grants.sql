@@ -22,3 +22,4 @@ grant select, insert on msy.gtip_obligations to msy_app;
 grant select, insert, update, delete on msy.ai_jobs to msy_app;
 grant select, insert, update, delete on msy.ugd_tebligler, msy.ugd_kodlar to msy_app;
 grant select, insert, update, delete on msy.trade_measures, msy.trade_measure_codes to msy_app;
+grant select, insert, update, delete on msy.app_settings, msy.doc_drafts to msy_app;

@@ -13,6 +13,8 @@ import ShipmentFields from '../ShipmentFields';
 import ItemsEditor from '../ItemsEditor';
 import DocCompareView from '@/components/DocCompare';
 import CostForm from './CostForm';
+import { customsPack } from '@/lib/customs-docs';
+import { trDate } from '@/lib/declaration';
 import { updateShipment, saveItems, changeStatus, updateCustoms } from '../actions';
 import { savePayment } from '@/app/(app)/odemeler/actions';
 import { decide } from '@/app/(app)/kontrol/actions';
@@ -20,7 +22,7 @@ import { trashDoc, restoreDoc } from '@/app/(app)/belgeler/actions';
 import { ACTION_LABELS } from '@/lib/audit';
 import { STATUS, CUSTOMS, DOC_TYPES, docType, missingFor, costInput, fmtUsd, fmtDate, fmtNum, num, daysUntil, containerValid } from '@/lib/domain';
 
-const TABS = [['ozet', 'Özet'], ['kalemler', 'Ürün kalemleri'], ['belgeler', 'Belgeler'], ['kontrol', 'Kontrol'], ['odemeler', 'Ödemeler'], ['gumruk', 'Gümrük'], ['maliyet', 'Maliyet'], ['gecmis', 'Geçmiş']] as const;
+const TABS = [['ozet', 'Özet'], ['kalemler', 'Ürün kalemleri'], ['belgeler', 'Belgeler'], ['kontrol', 'Kontrol'], ['odemeler', 'Ödemeler'], ['tse', 'TSE / Gümrük belgeleri'], ['gumruk', 'Gümrük'], ['maliyet', 'Maliyet'], ['gecmis', 'Geçmiş']] as const;
 const AI_PILL: Record<string, [string, string]> = { bekliyor: ['w', 'Okuma bekliyor'], okunuyor: ['w', 'Yapay zekâ okuyor'], okundu: ['ok', 'Okundu'], hata: ['r', 'Okunamadı'], desteklenmiyor: ['n', 'Arşivde'] };
 const size = (b: number) => b > 1048576 ? fmtNum(b / 1048576, 1) + ' MB' : fmtNum(b / 1024) + ' KB';
 
@@ -167,6 +169,23 @@ export default async function Page({ params, searchParams }: { params: Promise<{
     </>);
   }
 
+  if (tab === 'tse') {
+    const P = await customsPack(f, items, docs, approvedCe, prodDirs);
+    const PILL: Record<string, [string, string]> = { var: ['ok', 'Dosyada var'], eksik: ['r', 'Eksik'], hazirlanir: ['w', 'Sistem taslak hazırlar'], gerekmez: ['n', 'Gerekmez'], kontrol: ['w', 'Kontrol edin'] };
+    const steps = (list: typeof P.tse) => <ol className="steps">{list.map(x => <li key={x.no}><div className="st-h"><b>{x.title}</b> <span className={'pill ' + PILL[x.status][0]}>{PILL[x.status][1]}</span></div>
+      <div className="sml muted">{x.why}</div>{x.note && <div className="sml" style={{ marginTop: 2 }}>{x.note}</div>}
+      {(x.docs.length > 0 || x.action) && <div className="sml" style={{ marginTop: 4, display: 'flex', gap: 10, flexWrap: 'wrap' }}>{x.docs.map(d => <a key={d.id} href={`/belge/${d.id}`} target="_blank" rel="noopener noreferrer">📄 {d.name}</a>)}{x.action && <Link className="btn sm k" href={x.action.href}>{x.action.label}</Link>}</div>}</li>)}</ol>;
+    const miss = [...P.tse, ...P.gumruk].filter(x => x.status === 'eksik').length;
+    body = (<div style={{ display: 'grid', gap: 16 }}>
+      {P.missingGtip.length > 0 && <div className="amsg e" style={{ maxWidth: 'none', marginTop: 0 }}>GTİP'i girilmemiş kalemler: {P.missingGtip.join(', ')}. TSE ve gümrük kontrolleri bu kalemler için yapılamaz; “Ürün kalemleri” sekmesinden GTİP girin.</div>}
+      <div className="card"><h2>Özet</h2><p className="sml" style={{ margin: 0 }}>{P.needTareks ? <>TSE (TAREKS) denetimi <b>gerekli</b>: {P.tareksModels.join(', ')}.</> : <>Kalemlerin hiçbiri ürün güvenliği (TAREKS) listelerinde yok; TSE başvurusu gerekmez.</>} {miss ? <> Dosyada <b>{miss} zorunlu belge eksik</b>.</> : ' Zorunlu belgeler dosyada.'}</p>
+        <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}><Link className="btn p" href={`/dosyalar/${no}/beyan`}>Uygunluk beyanı taslakları</Link><a className="btn" href={`/dosyalar/${no}/belge-listesi`} target="_blank" rel="noopener noreferrer">Müşavire belge listesi (yazdır)</a><a className="btn" href={`/dosyalar/${no}/musavir-paketi`}>Belgeleri sıralı indir (ZIP)</a></div></div>
+      {P.needTareks && <div className="card"><h2>1. TSE (TAREKS) başvurusu için belgeler</h2><p className="sml muted" style={{ marginTop: 0 }}>Başvuruyu müşaviriniz TAREKS sistemine bu sırayla yükler. Konteyner limana varmadan başvurulursa bekleme süresi kısalır.</p>{steps(P.tse)}</div>}
+      <div className="card"><h2>{P.needTareks ? '2.' : '1.'} Gümrük beyannamesi için müşavire verilecek belgeler</h2>{steps(P.gumruk)}</div>
+      <div className="card"><h2>Belge tarihleri</h2>{P.dateRows.length ? <table className="t"><tbody>{P.dateRows.map((r, i) => <tr key={i}><td><b>{r.label}</b><div className="sml">{r.note}</div></td><td><span className={'pill ' + (r.status === 'ok' ? 'ok' : r.status === 'bad' ? 'r' : 'w')}>{r.status === 'ok' ? 'Uygun' : r.status === 'bad' ? 'Aykırı' : 'Kontrol et'}</span></td></tr>)}</tbody></table> : <p className="sml muted">Fatura, çeki listesi ve konşimento yüklenince tarihleri burada karşılaştırılır.</p>}
+        {P.drafts[0] && <p className="sml" style={{ marginBottom: 0 }}>Fatura {trDate(P.drafts[0].draft.dates.ci)} · Çeki listesi {trDate(P.drafts[0].draft.dates.pl)} · Konşimento {trDate(P.drafts[0].draft.dates.bl)} · ETD {trDate(P.drafts[0].draft.dates.etd)} · ETA {trDate(P.drafts[0].draft.dates.eta)}</p>}</div>
+    </div>);
+  }
   if (tab === 'gumruk') body = (<div className="card"><h2>Gümrük süreci</h2><Flow labels={CUSTOMS.slice(1)} current={f.customs_stage - 1} />
     <ActionForm action={updateCustoms} submit="Kaydet"><input type="hidden" name="no" value={no} /><div className="form-grid">
       <div><label>Aşama</label><select name="customs_stage" className="fi" defaultValue={f.customs_stage}>{CUSTOMS.map((c, i) => <option key={c} value={i}>{c}</option>)}</select></div>
