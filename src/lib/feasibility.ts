@@ -28,9 +28,14 @@ export async function tcmbUsd(): Promise<{ rate: number; date: string } | null> 
   const day = new Date().toISOString().slice(0, 10);
   if (fxCache?.day === day) return { rate: fxCache.rate, date: fxCache.date };
   try {
-    const r = await fetch('https://www.tcmb.gov.tr/kurlar/today.xml', { signal: AbortSignal.timeout(4000) });
-    if (!r.ok) return null;
-    const x = await r.text();
+    // Next.js'in fetch önbelleği devre dışı; bağlantı veya gövde okuma 5 sn'de bitmezse vazgeçilir
+    const ac = new AbortController(); const t = setTimeout(() => ac.abort(), 5000);
+    let x = '';
+    try {
+      const r = await fetch('https://www.tcmb.gov.tr/kurlar/today.xml', { signal: ac.signal, cache: 'no-store', headers: { 'User-Agent': 'Mozilla/5.0 (MSY Ithalat)' } });
+      if (!r.ok) return null;
+      x = await r.text();
+    } finally { clearTimeout(t); }
     const m = x.match(/CurrencyCode="USD"[\s\S]*?<ForexSelling>([\d.]+)<\/ForexSelling>/); const d = x.match(/Tarih="([\d.]+)"/);
     if (!m) return null;
     fxCache = { day, rate: Number(m[1]), date: d?.[1] ?? day }; return { rate: fxCache.rate, date: fxCache.date };

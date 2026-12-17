@@ -46,7 +46,9 @@ export async function feasibilityData(code: string, container: string, model = '
   await ctx('gumruk');
   // Her kaynak ayrı: biri hata verirse diğerleri yine gelir; hata ekranda adıyla gösterilir
   const errors: string[] = [];
-  const safe = async <T,>(label: string, f: () => Promise<T>, fb: T): Promise<T> => { try { return await f(); } catch (e) { console.error('fizibilite', label, e); errors.push(`${label}: ${String((e as Error).message ?? e).slice(0, 160)}`); return fb; } };
+  // Her kaynağa 7 sn süre sınırı: biri cevap vermezse (ör. TCMB) diğerleri yine gelir, sayfa askıda kalmaz
+  const limit = <T,>(p: Promise<T>, ms = 7000) => Promise.race([p, new Promise<never>((_, rej) => setTimeout(() => rej(new Error('zaman aşımı (kaynak cevap vermedi)')), ms))]);
+  const safe = async <T,>(label: string, f: () => Promise<T>, fb: T): Promise<T> => { try { return await limit(f()); } catch (e) { console.error('fizibilite', label, e); errors.push(`${label}: ${String((e as Error).message ?? e).slice(0, 160)}`); return fb; } };
   const [duty, costs, fx, product, measures] = await Promise.all([
     safe('Vergi oranları', () => dutyFor(code), { gv: null, igv: null, gvSet: null, igvSet: null }),
     safe('Masraf geçmişi', () => costDefaults(container), { avg: {}, avgUsd: {}, files: 0, sameType: false }),
