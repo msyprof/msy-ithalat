@@ -7,6 +7,7 @@ import { PageHead, StatusPill, Empty } from '@/components/ui';
 import { STATUS, fmtUsd, fmtDate, daysUntil, num, todayIst } from '@/lib/domain';
 import { docReminder } from '@/lib/declaration';
 import { ceCoverage } from '@/lib/doccompare';
+import { latestDbBackupAt } from '@/lib/backup';
 
 type Alert = { r: boolean; t: string; s: string; href: string };
 export default async function Panel() {
@@ -33,6 +34,9 @@ export default async function Panel() {
   const [tv] = await sql`select count(*)::int as n from tariff_versions where is_active`;
   if (me.role === 'yonetici') {
     const [dr] = await sql`select status, coalesce(finished_at, created_at) as at from backup_runs where kind in ('tatbikat', 'deneme') and status in ('bitti', 'hata') order by created_at desc limit 1`.catch(() => [null]);
+    // Gece yedeği 36 saatten uzun süredir alınamadıysa (GitHub'daki son başarılı yedeğe bakılır)
+    const lastDb = await latestDbBackupAt().catch(() => null);
+    if (lastDb && Date.now() - Date.parse(lastDb) > 36 * 3600e3) alerts.push({ r: true, t: 'Gece yedeği alınamıyor', s: `Son başarılı veritabanı yedeği: ${new Date(lastDb).toLocaleString('tr-TR', { timeZone: 'Europe/Istanbul' })}. Teknik destekle kontrol edin.`, href: '/guvenlik' });
     if (dr?.status === 'hata') alerts.push({ r: true, t: 'Son yedek tatbikatında sorun bulundu', s: 'Yedeğin geri yüklenebildiğinden emin olmak için ayrıntıya bakın.', href: '/guvenlik/geri-yukleme' });
   }
   if (!tv?.n) alerts.push({ r: false, t: 'Resmî tarife cetveli henüz yüklenmedi', s: 'GTİP kontrolünün çalışması için Gümrük ve GTİP sayfasından cetveli yükleyin.', href: '/gumruk' });

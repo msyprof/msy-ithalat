@@ -50,3 +50,12 @@ export async function dispatchBackupJob(islem: 'deneme' | 'belge_tamamla' | 'ger
   if (r.status === 403 || r.status === 401) return 'GitHub anahtarının (GITHUB_TOKEN) iş akışı başlatma izni yok. GitHub → Settings → Developer settings → Fine-grained tokens → bu anahtar → Permissions → “Actions”: Read and write yapın.';
   return `GitHub işlemi başlatmadı (${r.status}).`;
 }
+
+/** En son başarılı gece veritabanı yedeğinin zamanı (panel uyarısı için). Bilgi alınamazsa null. */
+export async function latestDbBackupAt(): Promise<string | null> {
+  if (fake() || !process.env.GITHUB_TOKEN) return null;
+  const r = await gh('/actions/artifacts?name=veritabani-yedegi&per_page=5', { cache: 'no-store' });
+  if (!r.ok) return null;
+  const j = await r.json() as { artifacts: { created_at: string; expired: boolean }[] };
+  return j.artifacts.filter(x => !x.expired).map(x => x.created_at).sort().pop() ?? null;
+}
