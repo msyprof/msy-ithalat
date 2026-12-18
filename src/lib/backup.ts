@@ -8,7 +8,9 @@ const gh = (path: string, init: RequestInit = {}) => fetch(`https://api.github.c
   signal: AbortSignal.timeout(10_000),
 });
 
-export const backupDownloadReady = () => !!process.env.GITHUB_TOKEN;
+// Yalnız yerel test ortamı (geliştirme e-posta kutusu açıkken): GitHub'a gitmeden örnek yedek listesi
+const fake = () => process.env.YEDEK_TEST === '1' && process.env.MAIL_DEV === '1';
+export const backupDownloadReady = () => fake() || !!process.env.GITHUB_TOKEN;
 
 export type FullBackup = { id: number; createdAt: string; bytes: number };
 
@@ -27,4 +29,24 @@ export async function fullBackupUrl(id: number): Promise<string> {
   const loc = r.headers.get('location');
   if (r.status !== 302 || !loc) throw new Error(`GitHub indirme adresi vermedi (${r.status})`);
   return loc;
+}
+
+export type BackupItem = { id: number; createdAt: string; bytes: number };
+/** Saklanan tam yedekler (en yeni önce). */
+export async function listFullBackups(): Promise<BackupItem[]> {
+  if (fake()) return [{ id: 9002, createdAt: '2026-12-13T23:40:00Z', bytes: 48_500_000 }, { id: 9001, createdAt: '2026-12-06T23:41:00Z', bytes: 46_200_000 }];
+  if (!backupDownloadReady()) return [];
+  const r = await gh('/actions/artifacts?name=tam-yedek&per_page=30', { cache: 'no-store' });
+  if (!r.ok) throw new Error(`GitHub yedek listesi alınamadı (${r.status})`);
+  const j = await r.json() as { artifacts: { id: number; created_at: string; size_in_bytes: number; expired: boolean }[] };
+  return j.artifacts.filter(x => !x.expired).sort((x, y) => y.created_at.localeCompare(x.created_at)).map(a => ({ id: a.id, createdAt: a.created_at, bytes: a.size_in_bytes }));
+}
+
+/** "Yedek işlemleri" iş akışını başlatır. GITHUB_TOKEN'da "Actions: okuma ve yazma" izni gerekir. */
+export async function dispatchBackupJob(islem: 'deneme' | 'belge_tamamla' | 'geri_yukle', artifactId: number | null, rowId: number): Promise<string | null> {
+  if (fake()) return null;
+  const r = await gh('/actions/workflows/yedek-islem.yml/dispatches', { method: 'POST', body: JSON.stringify({ ref: 'main', inputs: { islem, artifact_id: artifactId ? String(artifactId) : '', row_id: String(rowId) } }) });
+  if (r.status === 204 || r.status === 200) return null;
+  if (r.status === 403 || r.status === 401) return 'GitHub anahtarının (GITHUB_TOKEN) iş akışı başlatma izni yok. GitHub → Settings → Developer settings → Fine-grained tokens → bu anahtar → Permissions → “Actions”: Read and write yapın.';
+  return `GitHub işlemi başlatmadı (${r.status}).`;
 }

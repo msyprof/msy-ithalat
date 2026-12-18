@@ -23,3 +23,4 @@ grant select, insert, update, delete on msy.ai_jobs to msy_app;
 grant select, insert, update, delete on msy.ugd_tebligler, msy.ugd_kodlar to msy_app;
 grant select, insert, update, delete on msy.trade_measures, msy.trade_measure_codes to msy_app;
 grant select, insert, update, delete on msy.app_settings, msy.doc_drafts to msy_app;
+grant select, insert, update on msy.backup_runs to msy_app; grant usage, select on sequence msy.backup_runs_id_seq to msy_app;

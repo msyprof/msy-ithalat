@@ -1,0 +1,60 @@
+# Yedek işlemleri: deneme (canlıya dokunmaz), belge tamamlama, geri yükleme ve aylık kurtarma tatbikatı.
+# Sitedeki "Güvenlik ve yedek → Geri yükleme" sayfasından başlatılır (yalnız yönetici, e-posta kodu ile). Tatbikat her ayın 3'ünde kendiliğinden çalışır.
+# Gerekli GitHub "Secrets": DATABASE_URL, DB_PASSWORD, BACKUP_KEY, APP_DB_PASSWORD, SUPABASE_URL, SUPABASE_SECRET_KEY
+name: Yedek işlemleri
+on:
+  workflow_dispatch:
+    inputs:
+      islem: { description: 'deneme | belge_tamamla | geri_yukle | tatbikat', required: true, default: 'deneme' }
+      artifact_id: { description: 'Yedek numarası (boşsa en son tam yedek)', required: false, default: '' }
+      row_id: { description: 'Sitedeki işlem kaydı', required: false, default: '' }
+  schedule:
+    - cron: '41 0 3 * *'   # her ayın 3'ü 03:41 (Türkiye saati): kurtarma tatbikatı
+permissions:
+  contents: read
+  actions: read
+concurrency: { group: yedek-islem, cancel-in-progress: false }
+jobs:
+  islem:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    services:
+      gecici:
+        image: postgres:17
+        env: { POSTGRES_PASSWORD: tatbikat }
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      ISLEM: ${{ github.event_name == 'schedule' && 'tatbikat' || inputs.islem }}
+      ARTIFACT_ID: ${{ inputs.artifact_id }}
+      ROW_ID: ${{ inputs.row_id }}
+      GH_TOKEN: ${{ github.token }}
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+      BACKUP_KEY: ${{ secrets.BACKUP_KEY }}
+      APP_DB_PASSWORD: ${{ secrets.APP_DB_PASSWORD }}
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+      TEMP_DATABASE_URL: postgres://postgres:tatbikat@localhost:5432/postgres
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci --omit=dev --ignore-scripts
+      - name: PostgreSQL 17 istemcisi
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt noble-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client-17
+          echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
+      - name: Geri yüklemeden önce şu anki hâlin yedeği
+        if: env.ISLEM == 'geri_yukle'
+        run: node scripts/backup.mjs oncesi
+      - name: Önceki hâli sakla (90 gün)
+        if: env.ISLEM == 'geri_yukle'
+        uses: actions/upload-artifact@v4
+        with: { name: 'geri-yukleme-oncesi-${{ github.run_id }}', path: oncesi/, retention-days: 90 }
+      - name: İşlemi yap
+        run: node scripts/yedek-islem.mjs

@@ -31,6 +31,10 @@ export default async function Panel() {
   const [ta] = await sql`select count(*)::int as n from tariff_alerts where resolved_at is null`;
   if (ta?.n) alerts.push({ r: true, t: `Tarife değişikliği: ${ta.n} üründe GTİP yeniden kontrol edilmeli`, s: 'Yeni tarife cetvelinde kodu değişen veya kalkan ürünler var. Kodlar otomatik değiştirilmedi.', href: '/gumruk' });
   const [tv] = await sql`select count(*)::int as n from tariff_versions where is_active`;
+  if (me.role === 'yonetici') {
+    const [dr] = await sql`select status, coalesce(finished_at, created_at) as at from backup_runs where kind in ('tatbikat', 'deneme') and status in ('bitti', 'hata') order by created_at desc limit 1`.catch(() => [null]);
+    if (dr?.status === 'hata') alerts.push({ r: true, t: 'Son yedek tatbikatında sorun bulundu', s: 'Yedeğin geri yüklenebildiğinden emin olmak için ayrıntıya bakın.', href: '/guvenlik/geri-yukleme' });
+  }
   if (!tv?.n) alerts.push({ r: false, t: 'Resmî tarife cetveli henüz yüklenmedi', s: 'GTİP kontrolünün çalışması için Gümrük ve GTİP sayfasından cetveli yükleyin.', href: '/gumruk' });
   // Genel (tarife) uyarıları önce, sonra kırmızılar; liste kısaltılsa bile görünür kalsınlar
   alerts.sort((a, b) => Number(!b.href.startsWith('/dosyalar')) - Number(!a.href.startsWith('/dosyalar')) || Number(b.r) - Number(a.r));

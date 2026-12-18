@@ -78,7 +78,9 @@ jobs:
           mkdir -p tam-yedek/veritabani tam-yedek/belgeler
           cp yedek/*.enc tam-yedek/veritabani/
           cp -r belge-yedegi/. tam-yedek/belgeler/
-          cp docs/GERI-YUKLEME.txt tam-yedek/
+          cp docs/GERI-YUKLEME.txt docs/YENIDEN-KURULUM.txt tam-yedek/
+          # Programın kendisi de pakette: GitHub hesabı da kaybolsa site bu dosyadan yeniden kurulabilir
+          git archive --format=zip -o tam-yedek/program-kodu.zip HEAD
       - name: Tam yedeği GitHub'da sakla (sistemdeki "Son yedeği indir" düğmesi bunu indirir)
         if: steps.belge.outputs.tur == 'tam'
         uses: actions/upload-artifact@v4

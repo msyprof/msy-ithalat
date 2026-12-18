@@ -4,6 +4,7 @@ Bu klasörde:
   veritabani/  : veritabanının şifreli yedeği (.dump.enc). Açmak için BACKUP_KEY gerekir.
   belgeler/    : tüm belge dosyaları, şifreli hâlleriyle. Açmak için STORAGE_KEY gerekir.
   belgeler/liste.json : yedekteki belgelerin listesi ve parmak izleri.
+  program-kodu.zip : sitenin programı. Site tamamen çökerse YENIDEN-KURULUM.txt'deki adımları izleyin.
 
 Bu dosyalar anahtarlar olmadan okunamaz. Anahtarları bu yedekle aynı yerde saklamayın.
 

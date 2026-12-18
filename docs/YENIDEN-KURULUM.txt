@@ -1,0 +1,95 @@
+MSY İthalat Yönetim Sistemi — SİTE TAMAMEN ÇÖKERSE YENİDEN KURULUM KILAVUZU
+==========================================================================
+
+Bu klasör, sitenin sıfırdan yeniden kurulması için gereken her şeyi içerir. Yalnızca gizli anahtarlar
+burada DEĞİLDİR. Onlar ayrı bir yerde (şifre yöneticisi / kasa) saklanmalıdır. Liste aşağıda, 2. adımda.
+
+Klasörde:
+  program-kodu.zip  : sitenin programı (bu yedeğin alındığı günkü hâli)
+  veritabani/       : veritabanının şifreli yedeği (.dump.enc). BACKUP_KEY ile açılır.
+  belgeler/         : tüm belge dosyaları, şifreli hâlleriyle (+ liste.json). STORAGE_KEY ile okunur.
+  GERI-YUKLEME.txt  : yalnız veri geri yükleme komutları
+  YENIDEN-KURULUM.txt : bu kılavuz
+
+Süre: teknik bilgisi olan biri için yaklaşık 1-2 saat. Gerekenler: bir bilgisayar (Node.js 22 ve
+PostgreSQL 17 istemcisi kurulu), aşağıdaki hesaplar ve kasadaki anahtarlar.
+
+--------------------------------------------------------------------------
+1) HESAPLAR (eskileri duruyorsa onlar kullanılır; yoksa yenisi açılır)
+--------------------------------------------------------------------------
+  - GitHub      : programın kodu ve gece yedekleri (depo: msyprof/msy-ithalat)
+  - Supabase    : veritabanı + belge deposu (ücretsiz plan yeterli; bölge: Avrupa)
+  - Netlify     : sitenin yayını (import.msyprofessional.com)
+  - Anthropic   : yapay zekâ (console.anthropic.com)
+  - Resend      : e-posta (giriş kodları), gönderen alan adı doğrulanmalı
+  - Alan adı firması : msyprofessional.com DNS ayarları
+
+--------------------------------------------------------------------------
+2) KASADAN ALINACAK ANAHTARLAR
+--------------------------------------------------------------------------
+  YENİDEN ÜRETİLEMEZ (mutlaka kasadan):
+    BACKUP_KEY   : veritabanı yedeğini açar
+    STORAGE_KEY  : belge dosyalarını açar
+  YENİSİ OLUŞTURULABİLİR:
+    AUTH_SECRET (en az 32 karakter rastgele), APP_DB_PASSWORD (yeni güçlü şifre), DB_PASSWORD (Supabase'in verdiği),
+    SUPABASE_SECRET_KEY (Supabase > API Keys > sb_secret_...), ANTHROPIC_API_KEY, RESEND_API_KEY,
+    GITHUB_TOKEN (ince ayarlı, yalnız bu depo, "Actions: Read and write")
+
+--------------------------------------------------------------------------
+3) PROGRAMI GITHUB'A KOY (GitHub hesabı da kaybolduysa)
+--------------------------------------------------------------------------
+  program-kodu.zip'i açın, yeni bir ÖZEL (private) depoya yükleyin (ana dal: main).
+
+--------------------------------------------------------------------------
+4) SUPABASE: YENİ PROJE
+--------------------------------------------------------------------------
+  a) Yeni proje açın; veritabanı şifresini (DB_PASSWORD) not edin.
+  b) Storage > yeni kova: "belgeler" (Public KAPALI).
+  c) Project Settings > Database > Connection string:
+       - "Session pooler" adresi (port 5432)  -> DATABASE_URL  (şifre yerine [YOUR-PASSWORD] kalabilir)
+       - "Transaction pooler" adresi (port 6543), kullanıcı adı msy_app.<proje-kimliği> -> APP_DATABASE_URL
+
+--------------------------------------------------------------------------
+5) VERİTABANINI GERİ YÜKLE
+--------------------------------------------------------------------------
+  Bilgisayarda program-kodu.zip'in açıldığı klasörde:
+    npm ci --omit=dev --ignore-scripts
+    BACKUP_KEY=... node scripts/restore.mjs veritabani/<dosya>.dump.enc --dogrula        (önce kontrol)
+    RESTORE_DATABASE_URL=<şifreli tam Session pooler adresi> BACKUP_KEY=... node scripts/restore.mjs veritabani/<dosya>.dump.enc
+    DATABASE_URL=<Session pooler adresi> DB_PASSWORD=... APP_DB_PASSWORD=<yeni şifre> node scripts/migrate.mjs
+  (migrate.mjs uygulama kullanıcısını "msy_app" oluşturur, yetkileri verir ve programın daha yeni
+   sürümündeki tablo değişikliklerini uygular. Var olan veriye dokunmaz.)
+
+--------------------------------------------------------------------------
+6) BELGE DOSYALARINI GERİ YÜKLE
+--------------------------------------------------------------------------
+    SUPABASE_URL=https://<proje>.supabase.co SUPABASE_SECRET_KEY=sb_secret_... node scripts/restore-files.mjs belgeler --dene
+    SUPABASE_URL=... SUPABASE_SECRET_KEY=... node scripts/restore-files.mjs belgeler
+  Dosyalar şifreli hâlleriyle yüklenir; okunabilmeleri için sitede AYNI STORAGE_KEY kullanılmalıdır.
+
+--------------------------------------------------------------------------
+7) NETLIFY: SİTEYİ YAYINLA
+--------------------------------------------------------------------------
+  a) Add new project > Import from GitHub > bu depo. Build ayarları netlify.toml'dan gelir.
+  b) Environment variables (hepsi "secret" işaretli):
+       APP_DATABASE_URL, APP_DB_PASSWORD, DATABASE_URL (uygulama kullanmaz ama bazı işler için),
+       AUTH_SECRET, STORAGE_KEY, SUPABASE_URL, SUPABASE_SECRET_KEY,
+       ANTHROPIC_API_KEY, AI_MODEL (ör. claude-sonnet-5-5), RESEND_API_KEY, MAIL_FROM,
+       APP_URL=https://import.msyprofessional.com, GITHUB_TOKEN, GITHUB_REPO=<sahip>/<depo>
+  c) Deploy. Domain management > import.msyprofessional.com ekleyin.
+  d) Alan adı firmasında "import" kaydını Netlify'ın gösterdiği adrese (CNAME) yönlendirin. HTTPS otomatik gelir.
+
+--------------------------------------------------------------------------
+8) GITHUB SECRETS (gece yedekleri ve yedek işlemleri için)
+--------------------------------------------------------------------------
+  Settings > Secrets and variables > Actions:
+    DATABASE_URL, DB_PASSWORD, BACKUP_KEY, APP_DB_PASSWORD, SUPABASE_URL, SUPABASE_SECRET_KEY
+  Actions sekmesinde "Günlük şifreli yedek" işini bir kez elle çalıştırıp başarılı olduğunu görün.
+
+--------------------------------------------------------------------------
+9) KONTROL
+--------------------------------------------------------------------------
+  - Siteye eski kullanıcı ve şifrenizle girin (giriş kodu e-postayla gelmeli).
+  - Bir ithalat dosyasını açın, bir belgeyi görüntüleyin (açılıyorsa STORAGE_KEY doğru).
+  - Güvenlik ve yedek > Geri yükleme ve kurtarma > "Bu yedeği dene" ile tatbikat yapın.
+  - Eski hesaplar ele geçirildiği için kurulum yapıldıysa: tüm şifreleri ve yenilenebilen anahtarları değiştirin.

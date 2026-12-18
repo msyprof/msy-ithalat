@@ -44,7 +44,7 @@ export default async function Page() {
       <h2 style={{ marginTop: 22 }}>Yedekleme</h2>
       <p className="sml muted" style={{ margin: 0 }}>Her gece 02:17’de veritabanı ve belge dosyaları şifreli olarak Supabase dışına yedeklenir ve yedeğin açılabildiği otomatik denetlenir. Belgeler haftada bir tümüyle, diğer geceler yalnızca yeni eklenenler yedeklenir. Yedekler 90 gün saklanır.</p>
       {me.role === 'yonetici' && <div style={{ marginTop: 12, padding: 12, border: '1px solid #e2e2e2', borderRadius: 8 }}>
-        <b className="sml">Kendi kopyanız (OneDrive)</b>
+        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}><b className="sml">Kendi kopyanız (OneDrive)</b><a className="btn sm" href="/guvenlik/geri-yukleme">Geri yükleme ve kurtarma →</a></div>
         {!backupDownloadReady() ? <p className="sml muted" style={{ margin: '4px 0 0' }}>İndirme düğmesi henüz ayarlanmadı.</p>
           : fullErr ? <p className="sml muted" style={{ margin: '4px 0 0' }}>Yedek bilgisi şu an alınamadı; biraz sonra sayfayı yenileyin.</p>
           : !full ? <p className="sml muted" style={{ margin: '4px 0 0' }}>Henüz tam yedek yok. İlk tam yedek bu hafta içinde oluşacak.</p>

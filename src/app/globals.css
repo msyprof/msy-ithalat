@@ -162,3 +162,4 @@ textarea.fi{min-height:80px;width:100%}
 .pl-sign{display:flex;justify-content:space-between;margin-top:30px}
 @media print{.pl-doc,.pl-doc *{visibility:visible}.pl-doc{position:absolute;left:0;top:0;border:0;padding:0;max-width:none}}
 .lbl2{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px}
+.run{border-top:1px solid var(--bd,#eee);padding:8px 0}.run summary{cursor:pointer}
