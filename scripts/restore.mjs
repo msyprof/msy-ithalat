@@ -3,7 +3,9 @@
 // Güvenlik: hedef, canlı veritabanıyla (DATABASE_URL) aynıysa --canliya-yukle-onayliyorum olmadan çalışmaz.
 import { spawn } from 'node:child_process';
 import { createDecipheriv } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
 
 const file = process.argv[2], keyB64 = process.env.BACKUP_KEY;
 const verifyOnly = process.argv.includes('--dogrula');   // yalnızca çözülebildiğini ve içeriğin okunabildiğini kontrol eder
@@ -21,9 +23,14 @@ let plain;
 try { plain = Buffer.concat([d.update(body), d.final()]); }
 catch { console.error('Yedek çözülemedi: anahtar yanlış ya da dosya bozulmuş/değiştirilmiş.'); process.exit(1); }
 if (verifyOnly) {
-  const l = spawn('pg_restore', ['--list'], { stdio: ['pipe', 'pipe', 'inherit'] });
-  let out = ''; l.stdout.on('data', d => out += d); l.stdin.end(plain);
+  // Çözülmüş yedek geçici dosyaya yazılıp okunur: pg_restore --list içindekiler listesini okuyunca durur,
+  // büyük yedeği boru (stdin) ile vermek "EPIPE" hatasına yol açıyordu. Dosya hemen silinir.
+  const tmp = join(mkdtempSync(join(tmpdir(), 'msy-dogrula-')), 'y.dump');
+  writeFileSync(tmp, plain, { mode: 0o600 });
+  const l = spawn('pg_restore', ['--list', tmp], { stdio: ['ignore', 'pipe', 'inherit'] });
+  let out = ''; l.stdout.on('data', d => out += d);
   const c = await new Promise(res => l.on('close', res));
+  rmSync(dirname(tmp), { recursive: true, force: true });
   const tables = (out.match(/TABLE DATA msy /g) || []).length;
   if (c !== 0 || tables < 5) { console.error('Yedek doğrulanamadı.'); process.exit(1); }
   console.log(`✓ Yedek doğrulandı: şifre çözüldü, bütünlük etiketi geçerli, ${tables} tablonun verisi okunabiliyor.`);
