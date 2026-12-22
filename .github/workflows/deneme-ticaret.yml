@@ -1,0 +1,13 @@
+name: deneme-ticaret
+on: { push: { branches: [deneme-ticaret] } }
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          for ua in "MSY" "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"; do
+            curl -s -o /tmp/o.html -w "%{http_code} %{size_download}\n" -m 20 -A "$ua" -H "Accept: text/html,application/xhtml+xml" -H "Accept-Language: tr-TR,tr;q=0.9" https://ticaret.gov.tr/ithalat/ticaret-politikasi-savunma-araclari/damping-ve-subvansiyon || echo fail
+            grep -o 'data/[^"]*nlemler[^"]*' /tmp/o.html | head -2
+          done
+          curl -s -o /dev/null -w "korunma %{http_code}\n" -m 20 -A "Mozilla/5.0 Chrome/131.0" https://ticaret.gov.tr/ithalat/ticaret-politikasi-savunma-araclari/korunma-onlemleri/yururlukteki-onlemler
+          curl -s -o /dev/null -w "korunma-ana %{http_code}\n" -m 20 -A "Mozilla/5.0 Chrome/131.0" https://ticaret.gov.tr/ithalat/ticaret-politikasi-savunma-araclari/korunma-onlemleri
