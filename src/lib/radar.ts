@@ -6,7 +6,8 @@ import { sql } from './db';
 import { aiProvider, aiBudget, claudeMessages } from './ai';
 import { landedCost, costInput, num, todayIst, STATUS } from './domain';
 
-const UA = { 'User-Agent': 'Mozilla/5.0 (MSY Ithalat Radar)' };
+const UA = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36', 'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8', 'Accept-Language': 'tr-TR,tr;q=0.9,en;q=0.8' };
+export const fetchErrors: Record<string, string> = {};
 const secret = () => process.env.AUTH_SECRET || 'yerel';
 export const signRadar = (day: string) => createHmac('sha256', secret()).update('radar:' + day).digest('hex');
 export const verifyRadar = (day: string, sig: string) => { const a = Buffer.from(signRadar(day)), b = Buffer.from(String(sig ?? '')); return a.length === b.length && timingSafeEqual(a, b); };
@@ -58,12 +59,12 @@ async function fetchText(url: string, ms = 12_000): Promise<string | null> {
   const ac = new AbortController(); const t = setTimeout(() => ac.abort(), ms);
   try {
     const r = await fetch(url, { signal: ac.signal, cache: 'no-store', headers: UA });
-    if (!r.ok) return null;
+    if (!r.ok) { fetchErrors[url] = `HTTP ${r.status}`; return null; }
     const buf = Buffer.from(await r.arrayBuffer());
     const head = buf.subarray(0, 2000).toString('latin1');
     const cs = (r.headers.get('content-type') ?? '').match(/charset=([\w-]+)/i)?.[1] ?? head.match(/charset=["']?([\w-]+)/i)?.[1] ?? 'utf-8';
     try { return new TextDecoder(cs.toLowerCase()).decode(buf); } catch { return buf.toString('utf8'); }
-  } catch { return null; } finally { clearTimeout(t); }
+  } catch (e) { fetchErrors[url] = (e as Error).name === 'AbortError' ? `zaman aşımı (${ms / 1000} sn)` : String((e as Error).cause ?? (e as Error).message).slice(0, 80); return null; } finally { clearTimeout(t); }
 }
 const htmlText = (h: string) => h.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, ' ').replace(/<br\s*\/?>|<\/p>|<\/tr>|<\/div>/gi, '\n').replace(/<[^>]+>/g, ' ')
   .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n))).replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim();
@@ -90,7 +91,7 @@ async function saveFx(day: string, rates: Record<string, number>) {
 }
 async function stepFx(log: string[]) {
   const x = await fetchText('https://www.tcmb.gov.tr/kurlar/today.xml', 8000);
-  if (!x) throw new Error('TCMB kur dosyası alınamadı');
+  if (!x) throw new Error(`TCMB kur dosyası alınamadı (${fetchErrors['https://www.tcmb.gov.tr/kurlar/today.xml'] ?? ''})`);
   const t = parseTcmb(x); if (!t.day || !t.rates.USD) throw new Error('TCMB kur dosyası okunamadı');
   await saveFx(t.day, t.rates);
   // Geçmiş az ise TCMB arşivinden son 35 günü bir kez doldur (ücretsiz, anahtarsız)
@@ -183,7 +184,7 @@ async function stepResmiGazete(log: string[], usd: number) {
     const pages = [`https://www.resmigazete.gov.tr/eskiler/${y}/${m}/${y}${m}${dd}.htm`, `https://www.resmigazete.gov.tr/eskiler/${y}/${m}/${y}${m}${dd}M1.htm`];
     const base = `https://www.resmigazete.gov.tr/eskiler/${y}/${m}/`;
     const htmls = await Promise.all(pages.map(u => fetchText(u, 10_000)));
-    if (!htmls[0]) { if (!fetched && d !== today) throw new Error('Resmî Gazete sitesine ulaşılamadı'); break; } fetched = true; // bugünkü sayı henüz yayımlanmamış ya da site cevap vermedi: bir sonraki taramada bu günden devam edilir
+    if (!htmls[0]) { if (!fetched && d !== today) throw new Error(`Resmî Gazete sitesine ulaşılamadı (${fetchErrors[pages[0]] ?? ''})`); break; } fetched = true; // bugünkü sayı henüz yayımlanmamış ya da site cevap vermedi: bir sonraki taramada bu günden devam edilir
     const links = new Map<string, string>();
     for (const html of htmls) if (html) for (const mm of html.matchAll(/<a[^>]+href="([^"]*?(\d{8}(?:M\d)?-\d+\.(?:htm|pdf)))"[^>]*>([\s\S]*?)<\/a>/gi)) {
       if (/ilan/i.test(mm[1]) || !mm[2].startsWith(`${y}${m}${dd}`)) continue; // ilân bölümü ve başka günlerin bağlantıları hariç
@@ -237,9 +238,10 @@ async function stepMeasures(log: string[]) {
   ];
   const out: string[] = [];
   for (const p of pages) {
-    const h = await fetchText(p.url, 10_000);
-    if (!h) { out.push(`${p.kind}: sayfa alınamadı`); continue; }
-    const links = [...h.matchAll(/href="([^"]*\/data\/[^"]+)"/gi)].map(m => decodeURIComponent(m[1])).filter(u => /önlem|onlem|yürürlük|yururluk/i.test(u)).sort();
+    const h = (await fetchText(p.url, 25_000)) ?? (await fetchText(p.url, 25_000));
+    if (!h) { out.push(`${p.kind}: sayfa alınamadı (${fetchErrors[p.url] ?? 'bilinmeyen hata'})`); continue; }
+    const dec = (u: string) => { const x = u.replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n))).replace(/&amp;/g, '&'); try { return decodeURIComponent(x); } catch { return x; } };
+    const links = [...h.matchAll(/href="([^"]*\/data\/[^"]+)"/gi)].map(m => dec(m[1])).filter(u => /önlem|onlem|yürürlük|yururluk/i.test(u.toLocaleLowerCase('tr-TR'))).sort();
     if (!links.length) { out.push(`${p.kind}: liste bağlantısı bulunamadı`); continue; }
     const sig = sha(links.join('|'));
     const st = await getSource(p.key);
@@ -249,7 +251,7 @@ async function stepMeasures(log: string[]) {
       const [m] = await sql`select max(source_name) as n from trade_measures where kind = ${p.kind}`;
       await addEvent({ fp: `onlem:${p.key}:${sig}`, cat: 'gumruk', kind: 'risk', level: 'orta', title: `${p.name} listesi güncellendi${date ? ` (${date})` : ''}`,
         body: `Ticaret Bakanlığı sayfasındaki liste değişti. Sistemdeki tablo: ${m?.n ?? 'yok'}. Yeni listede ürünlerinizi etkileyen bir önlem olup olmadığı tablo güncellenince kesinleşir; o zamana kadar GTİP sorgularındaki ${p.kind} sonucu eski listeye göredir.`,
-        action: 'Önlem tablosunun yeni listeyle güncellenmesini isteyin.', source_name: 'T.C. Ticaret Bakanlığı', source_url: file ? 'https://ticaret.gov.tr' + (file.startsWith('/') ? file : '/' + file) : p.url, source_date: todayIst(), verified: true });
+        action: 'Önlem tablosunun yeni listeyle güncellenmesini isteyin.', source_name: 'T.C. Ticaret Bakanlığı', source_url: file ? encodeURI('https://ticaret.gov.tr' + (file.startsWith('/') ? file : '/' + file)) : p.url, source_date: todayIst(), verified: true });
       out.push(`${p.kind}: DEĞİŞTİ`);
     } else out.push(`${p.kind}: ${st?.sig ? 'değişiklik yok' : 'ilk kayıt alındı'}`);
     await setSource(p.key, { sig, links: links.slice(0, 10) }, !!st?.sig && st.sig !== sig);
