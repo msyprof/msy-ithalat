@@ -7,13 +7,12 @@ import { aiBudget } from '@/lib/ai';
 import { CHINA_HOLIDAYS, CHINA_HOLIDAY_SRC } from '@/lib/radar';
 import { landedCost, costInput, num, fmtDate, fmtNum, todayIst, STATUS } from '@/lib/domain';
 import { SeenButton, ScanButton } from './Buttons';
-import { addQuote, deleteQuote, saveBudget } from './actions';
+import { addQuote, deleteQuote } from './actions';
 
 export const dynamic = 'force-dynamic';
 const TABS = [['rapor', 'Günlük rapor'], ['doviz', 'Döviz'], ['cin', 'Çin'], ['gumruk', 'Gümrük ve GTİP'], ['navlun', 'Navlun ve lojistik'], ['etki', 'Dosyalara etki'], ['gecmis', 'Geçmiş'], ['ayarlar', 'Ayarlar ve maliyet']] as const;
 const CAT: Record<string, string> = { doviz: 'Döviz', ekonomi: 'Ekonomi', cin: 'Çin', gumruk: 'Gümrük', navlun: 'Navlun', lojistik: 'Lojistik' };
 const LVL: Record<string, string> = { yuksek: 'YÜKSEK', orta: 'ORTA', dusuk: 'DÜŞÜK' };
-const FEAT: Record<string, string> = { belge: 'Belge okuma', gtip: 'GTİP kontrolü', yukumluluk: 'Yükümlülük araştırması', foto: 'Fotoğraftan ürün tanıma', radar_mevzuat: 'Radar: mevzuat yorumu', radar_haber: 'Radar: günlük haber özeti', diger: 'Diğer' };
 const tl = (n: number) => Math.round(n).toLocaleString('tr-TR') + ' ₺';
 const usdf = (n: number, d = 0) => n.toLocaleString('tr-TR', { minimumFractionDigits: d, maximumFractionDigits: d }) + ' $';
 const chg = (a?: number, b?: number) => (a && b ? (a / b - 1) * 100 : null);
@@ -193,25 +192,12 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ s
   }
 
   // ───── Ayarlar ve maliyet
-  const byFeat = await sql`select feature, count(*)::int as n, sum(input_tokens)::int as i, sum(output_tokens)::int as o, sum(web_searches)::int as w, sum(cost_usd)::float as c from ai_usage where at >= date_trunc('month', now() at time zone 'Europe/Istanbul') at time zone 'Europe/Istanbul' group by feature order by c desc`;
-  const byMonth = await sql`select to_char(date_trunc('month', at at time zone 'Europe/Istanbul'), 'MM.YYYY') as m, sum(cost_usd)::float as c, count(*)::int as n from ai_usage group by 1, date_trunc('month', at at time zone 'Europe/Istanbul') order by date_trunc('month', at at time zone 'Europe/Istanbul') desc limit 6`;
-  const [pr] = await sql`select value from app_settings where key = 'ai_fiyat'`;
-  const [first] = await sql`select min(at)::date::text as d from ai_usage`;
   const isAdmin = me.role === 'yonetici';
-  const p = (pr?.value ?? {}) as { girdi_mtok?: number; cikti_mtok?: number; arama_adet?: number; kaynak?: string };
   return <>{head}{tabs}{errBox}
     <div className="card"><h2>Taramayı şimdi başlat</h2><p className="sml muted" style={{ marginTop: 0 }}>Normalde her sabah 07:00’de kendiliğinden çalışır. Elle başlatılan taramada haber özeti varsayılan olarak yapılmaz (yapay zekâ maliyetini artırmamak için); kur, Resmî Gazete, önlem listeleri, Çin takvimi ve navlun kontrolleri yapılır.</p>
       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}><ScanButton news={false} />{isAdmin && <ScanButton news />}</div></div>
-    <div className="card"><h2>Yapay zekâ bütçesi</h2>
-      <p>Bu ay harcanan: <b>{usdf(budget.spent, 2)}</b>{budget.limit ? <> / tavan {usdf(budget.limit)} ({fmtNum(budget.spent / budget.limit * 100, 0)}%)</> : ' (tavan yok)'}{budget.over && <span className="pill r" style={{ marginLeft: 8 }}>tavan doldu</span>}</p>
-      {isAdmin ? <ActionForm action={saveBudget} submit="Kaydet"><div className="form-grid">
-        <div><label htmlFor="aylik_usd">Aylık tavan (USD, 0 = sınırsız)</label><input id="aylik_usd" name="aylik_usd" className="fi" inputMode="decimal" defaultValue={String(budget.limit)} /></div>
-        <div className="full"><label style={{ display: 'flex', gap: 8, alignItems: 'center', fontWeight: 400 }}><input type="checkbox" name="tum_isleri_durdur" value="1" defaultChecked={budget.stopAll} />Tavan dolunca belge okuma, GTİP ve yükümlülük sorgularını da durdur</label>
-          <p className="sml muted" style={{ margin: '4px 0 0' }}>İşaretli değilse tavan dolunca yalnızca radarın yapay zekâ işleri durur; ithalat işleriniz aksamasın diye belge okuma ve GTİP sorguları devam eder, panelde uyarı çıkar. Kur, Resmî Gazete taraması ve hesaplamalar yapay zekâ kullanmadığı için her durumda çalışır.</p></div></div></ActionForm> : <p className="sml muted">Bütçeyi yalnız yönetici değiştirebilir.</p>}</div>
-    <div className="card"><h2>Bu ayın harcaması (işleve göre)</h2>{!byFeat.length ? <Empty>Bu ay yapay zekâ kullanılmadı.</Empty> : <div className="scroll"><table className="t"><thead><tr><th>İşlev</th><th className="n">Çağrı</th><th className="n">Girdi</th><th className="n">Çıktı</th><th className="n">Web araması</th><th className="n">Tutar</th></tr></thead><tbody>
-      {byFeat.map(r => <tr key={r.feature}><td>{FEAT[r.feature] ?? r.feature}</td><td className="n">{r.n}</td><td className="n">{fmtNum(r.i)}</td><td className="n">{fmtNum(r.o)}</td><td className="n">{r.w}</td><td className="n"><b>{usdf(r.c, 2)}</b></td></tr>)}</tbody></table></div>}
-      <p className="sml muted">Tutarlar her çağrının kelime (token) sayısından hesaplanan tahmindir: girdi {p.girdi_mtok ?? 2} $ / 1 milyon, çıktı {p.cikti_mtok ?? 10} $ / 1 milyon, web araması {p.arama_adet ?? 0.01} $ / adet ({p.kaynak ?? 'Anthropic fiyat listesi'}). Kesin fatura Anthropic Console’dadır. {first?.d ? `Kayıt ${fmtDate(first.d)} tarihinde başladı; önceki kullanım burada görünmez.` : ''}</p></div>
-    <div className="card"><h2>Aylara göre</h2>{!byMonth.length ? <Empty>Kayıt yok.</Empty> : <table className="t"><thead><tr><th>Ay</th><th className="n">Çağrı</th><th className="n">Tutar</th></tr></thead><tbody>{byMonth.map(r => <tr key={r.m}><td>{r.m}</td><td className="n">{r.n}</td><td className="n">{usdf(r.c, 2)}</td></tr>)}</tbody></table>}</div>
+    <div className="card"><h2>Yapay zekâ maliyeti</h2><p>Bu ay harcanan: <b>{usdf(budget.spent, 2)}</b>{budget.limit ? <> / tavan {usdf(budget.limit)}</> : ' (tavan yok)'}{budget.over && <span className="pill r" style={{ marginLeft: 8 }}>tavan doldu</span>}</p>
+      <p className="sml" style={{ margin: 0 }}>Radar dahil paneldeki tüm yapay zekâ harcaması, bütçe ayarı ve ayrıntılar: <Link href="/yapay-zeka">Yapay zekâ maliyeti sayfası →</Link></p></div>
     <div className="card"><h2>Radar nasıl çalışır?</h2><ul className="sml" style={{ lineHeight: 1.7 }}>
       <li><b>Yapay zekâsız (ücretsiz):</b> TCMB kurları, Resmî Gazete başlıkları, Ticaret Bakanlığı önlem listeleri, Çin tatil takvimi, navlun tekliflerinizin karşılaştırması, ETA gecikmeleri ve tüm maliyet/marj hesapları.</li>
       <li><b>Yalnızca değişiklik olunca yapay zekâ:</b> Resmî Gazete’de ithalatı ilgilendiren bir başlık çıkarsa metni yorumlatılır ve ürünlerinizin GTİP’leriyle eşleştirilir.</li>

@@ -60,11 +60,13 @@ export default async function Panel() {
   return (<>
     <PageHead title={`Hoş geldiniz, ${me.fullName.split(' ')[0]}`} sub={`Bugün ${fmtDate(new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul' }).format(new Date()))}`}>
       {can(me.role, 'dosya') && <Link className="btn p" href="/dosyalar/yeni">+ Yeni ithalat</Link>}</PageHead>
-    <div className="kpis">
+    <div className="kpis" style={can(me.role, 'yapayzeka') ? { gridTemplateColumns: 'repeat(auto-fit,minmax(180px,1fr))' } : undefined}>
       <div className="kpi"><span>Aktif ithalat dosyası</span><b>{active.length}</b><small>{all.length} dosya içinde</small></div>
       <div className="kpi"><span>Denizde / limanda</span><b>{sea.length}</b><small>sevkiyat</small></div>
       <div className={'kpi' + (alerts.length ? ' r' : '')}><span>Açık uyarı</span><b style={{ color: alerts.length ? 'var(--red)' : undefined }}>{alerts.length}</b><small>incelenmesi gereken</small></div>
       <div className="kpi"><span>Ödenecek bakiye</span><b>{fmtUsd(openPays.reduce((s, o) => s + num(o.p.amount), 0))}</b><small>{openPays.length} ödeme bekliyor</small></div>
+      {can(me.role, 'yapayzeka') && (() => { const lim = Number((q.budget as { aylik_usd?: number } | null)?.aylik_usd ?? 15), sp = Number(q.spent ?? 0);
+        return <Link className={'kpi' + (lim > 0 && sp >= lim ? ' r' : '')} href="/yapay-zeka" style={{ textDecoration: 'none' }}><span>Yapay zekâ bu ay</span><b>{sp.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} $</b><small>{lim > 0 ? `tavan ${lim} $ · ayrıntı →` : 'ayrıntı →'}</small></Link>; })()}
     </div>
     <div className="stp">{STATUS.map((s, i) => { const c = all.filter(x => x.f.status === i).length; return <Link key={s} href={`/dosyalar?durum=${i}`} className={c && i < 6 ? 'h' : ''}><b>{c}</b>{s}</Link>; })}</div>
     <div className="g2">

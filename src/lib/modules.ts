@@ -13,6 +13,7 @@ export const MODULES: Mod[] = [
   { slug: 'odemeler', label: 'Ödemeler', grp: 'Finans', perm: 'odeme', desc: '%30 kapora / %70 bakiye planı, dekontlar, tedarikçi bakiyesi.' },
   { slug: 'maliyet', label: 'Maliyet ve rapor', grp: 'Finans', perm: 'maliyet', desc: 'Ürün başına geliş maliyeti, Excel/PDF raporlar.' },
   { slug: 'aktarim', label: 'Eski kayıt aktarımı', grp: 'Sistem', perm: 'aktarim', desc: 'Bilgisayarınızdaki eski belgelerin salt okuma izniyle aktarımı.' },
+  { slug: 'yapay-zeka', label: 'Yapay zekâ maliyeti', grp: 'Sistem', perm: 'yapayzeka', desc: 'Belge okuma, GTİP, yükümlülük ve radar işlerinin harcaması; aylık bütçe.' },
   { slug: 'guvenlik', label: 'Güvenlik ve yedek', grp: 'Sistem', perm: 'guvenlik' },
   { slug: 'kullanicilar', label: 'Kullanıcılar ve roller', grp: 'Sistem', perm: 'kullanici' },
 ];

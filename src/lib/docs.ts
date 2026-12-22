@@ -1,7 +1,7 @@
 import 'server-only';
 import { sql } from './db';
 import { getDecrypted } from './storage';
-import { extract, aiSupportsType, aiSupportsMime } from './ai';
+import { extract, aiSupportsType, aiSupportsMime, withAi } from './ai';
 import { audit } from './audit';
 
 /** Bir belgeyi yapay zekâ ile okur; sonucu veritabanına yazar. Aynı belge aynı anda iki kez okunmaz. */
@@ -16,7 +16,7 @@ export async function processDocument(id: string, who?: { id: string; email: str
   }
   try {
     const buf = await getDecrypted(d.storage_key);
-    const { data, model } = await extract(d.doc_type, buf, d.mime);
+    const { data, model } = await withAi({ ref: `${d.doc_type} belgesi`, file_id: d.file_id, user_id: who?.id }, () => extract(d.doc_type, buf, d.mime));
     const conf = typeof data.confidence === 'number' ? Math.max(0, Math.min(1, data.confidence)) : null;
     await sql`update documents set ai_status = 'okundu', ai_data = ${sql.json(data as never)}, ai_confidence = ${conf}, ai_model = ${model}, ai_read_at = now() where id = ${id}`;
     await audit('belge_okundu', { userId: who?.id, email: who?.email, detail: { belge: id, tur: d.doc_type } });

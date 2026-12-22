@@ -3,6 +3,11 @@
 // Sağlayıcı: Anthropic Claude API (canlı) veya "mock" (yalnızca test: belgenin içine gömülü örnek veriyi okur).
 import readXlsxFile from 'read-excel-file/node';
 import { sql } from './db';
+import { AsyncLocalStorage } from 'node:async_hooks';
+
+/** Yapay zekâ çağrısının bağlamı (harcama kaydında hangi iş/dosya/kullanıcı için olduğu görünsün). */
+export const aiCtx = new AsyncLocalStorage<{ ref?: string; file_id?: string | null; user_id?: string | null }>();
+export const withAi = <T>(c: { ref?: string; file_id?: string | null; user_id?: string | null }, f: () => Promise<T>) => aiCtx.run({ ...aiCtx.getStore(), ...c }, f);
 
 export type Extracted = Record<string, unknown> & { confidence?: number };
 
@@ -96,7 +101,8 @@ async function logUsage(feature: string, model: string, usage: Record<string, un
     const [p] = await sql`select value from app_settings where key = 'ai_fiyat'`;
     const f = (p?.value ?? {}) as { girdi_mtok?: number; cikti_mtok?: number; arama_adet?: number };
     const cost = inTok / 1e6 * Number(f.girdi_mtok ?? 2) + outTok / 1e6 * Number(f.cikti_mtok ?? 10) + searches * Number(f.arama_adet ?? 0.01);
-    await sql`insert into ai_usage ${sql({ feature, model, input_tokens: Math.round(inTok), output_tokens: outTok, web_searches: searches, cost_usd: Math.round(cost * 10000) / 10000 })}`;
+    const c = aiCtx.getStore() ?? {};
+    await sql`insert into ai_usage ${sql({ feature, model, input_tokens: Math.round(inTok), output_tokens: outTok, web_searches: searches, cost_usd: Math.round(cost * 10000) / 10000, ref: c.ref?.slice(0, 200) ?? null, file_id: c.file_id ?? null, user_id: c.user_id ?? null })}`;
   } catch (e) { console.error('ai-usage', (e as Error).message); }
 }
 

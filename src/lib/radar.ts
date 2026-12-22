@@ -3,7 +3,7 @@
 // Not: Netlify arka plan fonksiyonunda da kullanılır ('server-only' yok). İthalat dosyalarına, ürünlere ve maliyetlere YAZMAZ.
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { sql } from './db';
-import { aiProvider, aiBudget, claudeMessages } from './ai';
+import { aiProvider, aiBudget, claudeMessages, withAi } from './ai';
 import { landedCost, costInput, num, todayIst, STATUS } from './domain';
 
 const UA = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36', 'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8', 'Accept-Language': 'tr-TR,tr;q=0.9,en;q=0.8' };
@@ -202,8 +202,8 @@ async function stepResmiGazete(log: string[], usd: number) {
       if (aiProvider() === 'anthropic') {
         try {
           aiCalls++;
-          const r = await claudeMessages([{ role: 'user', content: [{ type: 'text', text: `Resmî Gazete ${trDate(d)} — "${title}"\n\nMETİN:\n${body || '(metin alınamadı, yalnız başlığa göre değerlendir)'}\n\nMSY’nin ürünleri (model | açıklama | GTİP):\n${prodList || '(kayıtlı ürün yok)'}\n\nBu düzenleme MSY’nin Çin’den el aletleri/bahçe makineleri ithalatını etkiliyor mu? Yalnızca şu JSON: {"ilgili":boolean,"baslik":"kısa Türkçe başlık","ozet":"2-3 cümle, sade Türkçe","tur":"vergi"|"gozetim"|"damping"|"korunma"|"tse_ce"|"etiket"|"kdv_otv"|"kambiyo"|"diger","yururluk":"YYYY-MM-DD"|null,"etkilenen":[{"gtip":"metinde geçen GTİP/pozisyon","eski":"eski oran (ör. %10, 2 USD/kg) veya null","yeni":"yeni oran veya null","vergi":"GV"|"IGV"|"damping"|"diger"}],"msy_etkisi":"risk"|"firsat"|"bilgi","onem":"yuksek"|"orta"|"dusuk","oneri":"MSY ne yapmalı (1 cümle) veya null"}` }] }],
-            RG_SYS, 2500, { feature: 'radar_mevzuat', timeoutMs: 90_000 });
+          const r = await withAi({ ref: `Resmî Gazete: ${title.slice(0, 120)}` }, () => claudeMessages([{ role: 'user', content: [{ type: 'text', text: `Resmî Gazete ${trDate(d)} — "${title}"\n\nMETİN:\n${body || '(metin alınamadı, yalnız başlığa göre değerlendir)'}\n\nMSY’nin ürünleri (model | açıklama | GTİP):\n${prodList || '(kayıtlı ürün yok)'}\n\nBu düzenleme MSY’nin Çin’den el aletleri/bahçe makineleri ithalatını etkiliyor mu? Yalnızca şu JSON: {"ilgili":boolean,"baslik":"kısa Türkçe başlık","ozet":"2-3 cümle, sade Türkçe","tur":"vergi"|"gozetim"|"damping"|"korunma"|"tse_ce"|"etiket"|"kdv_otv"|"kambiyo"|"diger","yururluk":"YYYY-MM-DD"|null,"etkilenen":[{"gtip":"metinde geçen GTİP/pozisyon","eski":"eski oran (ör. %10, 2 USD/kg) veya null","yeni":"yeni oran veya null","vergi":"GV"|"IGV"|"damping"|"diger"}],"msy_etkisi":"risk"|"firsat"|"bilgi","onem":"yuksek"|"orta"|"dusuk","oneri":"MSY ne yapmalı (1 cümle) veya null"}` }] }],
+            RG_SYS, 2500, { feature: 'radar_mevzuat', timeoutMs: 90_000 }));
           const t = r.text.replace(/```(?:json)?/gi, ''); j = JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1));
         } catch (e) { log.push(`Resmî Gazete yorum hatası (${title.slice(0, 60)}): ${(e as Error).message.slice(0, 120)}`); if (/bütçe/.test((e as Error).message)) break; continue; }
       }
@@ -328,7 +328,7 @@ En fazla 8 madde. Hiçbir önemli gelişme yoksa "items": [] ver.`;
   const tools = [{ type: 'web_search_20250305', name: 'web_search', max_uses: 5 }];
   let text = ''; const urls = new Set<string>();
   for (let turn = 0; turn < 3; turn++) {
-    const r = await claudeMessages(msgs, NEWS_SYS, 5000, { tools, timeoutMs: 170_000, feature: 'radar_haber' });
+    const r = await withAi({ ref: 'Günlük haber özeti' }, () => claudeMessages(msgs, NEWS_SYS, 5000, { tools, timeoutMs: 170_000, feature: 'radar_haber' }));
     text += r.text;
     for (const blk of r.content) {
       if (Array.isArray(blk.content)) for (const x of blk.content as { url?: string }[]) if (x?.url) urls.add(x.url);

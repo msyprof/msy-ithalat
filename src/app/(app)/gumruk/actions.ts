@@ -2,6 +2,7 @@
 import { revalidatePath } from 'next/cache';
 import { ctx } from '@/lib/act';
 import { checkGtip, decideGtip, type GtipCheck } from '@/lib/gtip';
+import { withAi } from '@/lib/ai';
 import { sql } from '@/lib/db';
 
 type In = { model: string; name: string; brand?: string; specs?: string; userCode?: string; saveSpecs?: boolean; free?: boolean };
@@ -12,7 +13,7 @@ export async function runGtipCheck(i: In): Promise<{ check?: GtipCheck; error?: 
     const inp = { model: clip(i.model, 80).trim() || (i.free ? 'SERBEST SORGU' : ''), name: clip(i.name, 300).trim(), brand: clip(i.brand, 80).trim(), specs: clip(i.specs, 1500).trim(), userCode: clip(i.userCode, 30) };
     // Marka ve teknik özellikler ürün kartında varsa güncellenir (GTİP'e dokunulmaz)
     if (i.saveSpecs && !i.free && (inp.brand || inp.specs)) await sql`update products set brand = coalesce(nullif(${inp.brand}, ''), brand), specs = coalesce(nullif(${inp.specs}, ''), specs) where lower(model) = lower(${inp.model})`;
-    const check = await checkGtip(inp, c.me.id);
+    const check = await withAi({ ref: `GTİP kontrolü: ${inp.model || inp.name}`, user_id: c.me.id }, () => checkGtip(inp, c.me.id));
     await c.log('gtip_kontrol', { model: inp.model, sonuc: check.result, kod: check.user_code ?? check.suggested_code });
     return { check };
   } catch (e) { return { error: (e as Error).message }; }
@@ -62,14 +63,14 @@ export async function feasibilityData(code: string, container: string, model = '
 export async function researchObligations(code: string, name: string, specs: string, fresh = false) {
   const c = await ctx('gumruk');
   try {
-    const r = await obligationsFor(code, String(name).slice(0, 300), String(specs ?? '').slice(0, 1500), c.me.id, fresh);
+    const r = await withAi({ ref: `Yükümlülük: ${code} ${String(name).slice(0, 60)}`, user_id: c.me.id }, () => obligationsFor(code, String(name).slice(0, 300), String(specs ?? '').slice(0, 1500), c.me.id, fresh));
     if (!r.cached) await c.log('yukumluluk_arastirildi', { gtip: code });
     return { ok: r };
   } catch (e) { return { error: (e as Error).message }; }
 }
 export async function recognizeProduct(b64: string, mime: string) {
   const c = await ctx('gumruk');
-  try { const r = await recognizeImage(String(b64), String(mime)); await c.log('fotograftan_tanima', { ad: r.name }); return { ok: r }; }
+  try { const r = await withAi({ ref: 'Fotoğraftan ürün tanıma', user_id: c.me.id }, () => recognizeImage(String(b64), String(mime))); await c.log('fotograftan_tanima', { ad: r.name }); return { ok: r }; }
   catch (e) { return { error: (e as Error).message }; }
 }
 

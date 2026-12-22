@@ -3,6 +3,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { sql } from './db';
 import { checkGtip, type GtipInput } from './gtip';
 import { obligationsFor, recognizeImage } from './feasibility';
+import { withAi } from './ai';
 
 export type JobKind = 'gtip' | 'yukumluluk' | 'foto';
 const secret = () => process.env.AUTH_SECRET || 'yerel';
@@ -16,9 +17,12 @@ export async function runJob(id: string) {
   try {
     let result: unknown;
     const i = j.input as Record<string, unknown>;
-    if (j.kind === 'gtip') result = await checkGtip(i as unknown as GtipInput, j.user_id);
-    else if (j.kind === 'yukumluluk') result = await obligationsFor(String(i.code), String(i.name ?? ''), String(i.specs ?? ''), j.user_id, !!i.fresh);
-    else result = await recognizeImage(String(i.b64), String(i.mime));
+    const ref = j.kind === 'gtip' ? `GTİP kontrolü: ${i.model ?? i.name ?? ''}` : j.kind === 'yukumluluk' ? `Yükümlülük: ${i.code ?? ''} ${String(i.name ?? '').slice(0, 60)}` : 'Fotoğraftan ürün tanıma';
+    result = await withAi({ ref, user_id: j.user_id }, async () => {
+      if (j.kind === 'gtip') return checkGtip(i as unknown as GtipInput, j.user_id);
+      if (j.kind === 'yukumluluk') return obligationsFor(String(i.code), String(i.name ?? ''), String(i.specs ?? ''), j.user_id, !!i.fresh);
+      return recognizeImage(String(i.b64), String(i.mime));
+    });
     // Fotoğraf işi bitince fotoğrafın kendisi silinir (saklanmaz)
     await sql`update ai_jobs set status = 'bitti', result = ${sql.json(result as never)}, finished_at = now(), input = case when kind = 'foto' then '{}'::jsonb else input end where id = ${id}`;
   } catch (e) {
