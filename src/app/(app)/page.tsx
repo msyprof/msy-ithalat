@@ -8,13 +8,21 @@ import { STATUS, fmtUsd, fmtDate, daysUntil, num, todayIst } from '@/lib/domain'
 import { docReminder } from '@/lib/declaration';
 import { ceCoverage } from '@/lib/doccompare';
 import { latestDbBackupAt } from '@/lib/backup';
-import { aiBudget } from '@/lib/ai';
 
 type Alert = { r: boolean; t: string; s: string; href: string };
 export default async function Panel() {
   const me = await requireUser('panel');
   const all = await loadAll();
-  const [f7] = await sql`select count(*)::int as n from audit_log where (user_id = ${me.id} or lower(user_email) = ${me.email.toLowerCase()}) and action in ('giris_basarisiz','kod_hatali') and at > now() - interval '7 days'`;
+  // Küçük sayımlar tek sorguda (bağlantı havuzunda her sorgu ayrı gidiş-dönüş demek)
+  const [q] = await sql`select
+    (select count(*)::int from audit_log where (user_id = ${me.id} or lower(user_email) = ${me.email.toLowerCase()}) and action in ('giris_basarisiz','kod_hatali') and at > now() - interval '7 days') as f7,
+    (select count(*)::int from tariff_alerts where resolved_at is null) as ta,
+    (select count(*)::int from tariff_versions where is_active) as tv,
+    (select coalesce(json_agg(r), '[]') from (select id, title, body from radar_events where seen_at is null and level = 'yuksek' and kind = 'risk' order by id desc limit 5) r) as radar,
+    (select value from app_settings where key = 'ai_butce') as budget,
+    (select coalesce(sum(cost_usd), 0)::float from ai_usage where at >= date_trunc('month', now() at time zone 'Europe/Istanbul') at time zone 'Europe/Istanbul') as spent,
+    (select row_to_json(d) from (select status from backup_runs where kind in ('tatbikat', 'deneme') and status in ('bitti', 'hata') order by created_at desc limit 1) d) as drill`;
+  const f7 = { n: q.f7 as number };
   const alerts: Alert[] = [];
   for (const x of all) {
     const no = x.f.file_no, base = `/dosyalar/${no}?sekme=`;
@@ -31,17 +39,15 @@ export default async function Panel() {
     const err = x.docs.filter(d => d.ai_status === 'hata').length; if (err) alerts.push({ r: false, t: `${no}: ${err} belge okunamadı`, s: 'Belgeyi yeniden okutun veya değerleri elle girin.', href: base + 'belgeler' });
   }
   if (can(me.role, 'radar')) {
-    const rr = await sql`select id, title, body, cat from radar_events where seen_at is null and level = 'yuksek' and kind = 'risk' order by id desc limit 5`;
-    for (const r of rr) alerts.push({ r: true, t: `Radar: ${r.title}`, s: String(r.body).split('\n')[0].slice(0, 160), href: '/radar' });
-    const b = await aiBudget().catch(() => null);
-    if (b && b.limit > 0 && b.spent >= b.limit * 0.8) alerts.push({ r: b.over, t: b.over ? 'Aylık yapay zekâ bütçesi doldu' : 'Yapay zekâ bütçesinin %80’i kullanıldı', s: `${b.spent.toFixed(2)} $ / ${b.limit} $. ${b.over ? 'Radarın yapay zekâ işleri ay sonuna kadar durdu.' : ''}`, href: '/radar?sekme=ayarlar' });
+    for (const r of q.radar as { title: string; body: string }[]) alerts.push({ r: true, t: `Radar: ${r.title}`, s: String(r.body).split('\n')[0].slice(0, 160), href: '/radar' });
+    const limit = Number((q.budget as { aylik_usd?: number } | null)?.aylik_usd ?? 15), spent = Number(q.spent ?? 0), over = limit > 0 && spent >= limit;
+    if (limit > 0 && spent >= limit * 0.8) alerts.push({ r: over, t: over ? 'Aylık yapay zekâ bütçesi doldu' : 'Yapay zekâ bütçesinin %80’i kullanıldı', s: `${spent.toFixed(2)} $ / ${limit} $. ${over ? 'Radarın yapay zekâ işleri ay sonuna kadar durdu.' : ''}`, href: '/radar?sekme=ayarlar' });
   }
-  const [ta] = await sql`select count(*)::int as n from tariff_alerts where resolved_at is null`;
-  if (ta?.n) alerts.push({ r: true, t: `Tarife değişikliği: ${ta.n} üründe GTİP yeniden kontrol edilmeli`, s: 'Yeni tarife cetvelinde kodu değişen veya kalkan ürünler var. Kodlar otomatik değiştirilmedi.', href: '/gumruk' });
-  const [tv] = await sql`select count(*)::int as n from tariff_versions where is_active`;
+  const ta = { n: q.ta as number }, tv = { n: q.tv as number };
+  if (ta.n) alerts.push({ r: true, t: `Tarife değişikliği: ${ta.n} üründe GTİP yeniden kontrol edilmeli`, s: 'Yeni tarife cetvelinde kodu değişen veya kalkan ürünler var. Kodlar otomatik değiştirilmedi.', href: '/gumruk' });
   if (me.role === 'yonetici') {
-    const [dr] = await sql`select status, coalesce(finished_at, created_at) as at from backup_runs where kind in ('tatbikat', 'deneme') and status in ('bitti', 'hata') order by created_at desc limit 1`.catch(() => [null]);
-    // Gece yedeği 36 saatten uzun süredir alınamadıysa (GitHub'daki son başarılı yedeğe bakılır)
+    const dr = q.drill as { status: string } | null;
+    // Gece yedeği 36 saatten uzun süredir alınamadıysa (GitHub'daki son başarılı yedeğe bakılır; cevap 1 saat saklanır)
     const lastDb = await latestDbBackupAt().catch(() => null);
     if (lastDb && Date.now() - Date.parse(lastDb) > 36 * 3600e3) alerts.push({ r: true, t: 'Gece yedeği alınamıyor', s: `Son başarılı veritabanı yedeği: ${new Date(lastDb).toLocaleString('tr-TR', { timeZone: 'Europe/Istanbul' })}. Teknik destekle kontrol edin.`, href: '/guvenlik' });
     if (dr?.status === 'hata') alerts.push({ r: true, t: 'Son yedek tatbikatında sorun bulundu', s: 'Yedeğin geri yüklenebildiğinden emin olmak için ayrıntıya bakın.', href: '/guvenlik/geri-yukleme' });

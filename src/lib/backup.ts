@@ -1,4 +1,5 @@
 import 'server-only';
+import { sql } from './db';
 // "Son yedeği indir": GitHub'da saklanan en son tam yedeği (veritabanı + belgeler, şifreli) bulur.
 // GITHUB_TOKEN yalnızca bu depo için "Actions: okuma" izni olan ince ayarlı bir anahtardır; Netlify'da saklanır.
 const repo = () => process.env.GITHUB_REPO || 'msyprof/msy-ithalat';
@@ -52,10 +53,18 @@ export async function dispatchBackupJob(islem: 'deneme' | 'belge_tamamla' | 'ger
 }
 
 /** En son başarılı gece veritabanı yedeğinin zamanı (panel uyarısı için). Bilgi alınamazsa null. */
+/** Son başarılı gece yedeğinin zamanı. GitHub'a en fazla saatte bir sorulur; cevap veritabanında saklanır (panel hızlı açılsın). */
 export async function latestDbBackupAt(): Promise<string | null> {
   if (fake() || !process.env.GITHUB_TOKEN) return null;
-  const r = await gh('/actions/artifacts?name=veritabani-yedegi&per_page=5', { cache: 'no-store' });
-  if (!r.ok) return null;
-  const j = await r.json() as { artifacts: { created_at: string; expired: boolean }[] };
-  return j.artifacts.filter(x => !x.expired).map(x => x.created_at).sort().pop() ?? null;
+  const [c] = await sql`select value, updated_at > now() - interval '1 hour' as fresh from app_settings where key = 'son_gece_yedegi'`;
+  if (c?.fresh) return (c.value as { at: string | null }).at;
+  const ac = new AbortController(); const t = setTimeout(() => ac.abort(), 4000);
+  try {
+    const r = await gh('/actions/artifacts?name=veritabani-yedegi&per_page=5', { cache: 'no-store', signal: ac.signal });
+    if (!r.ok) return (c?.value as { at: string | null } | undefined)?.at ?? null;
+    const j = await r.json() as { artifacts: { created_at: string; expired: boolean }[] };
+    const at = j.artifacts.filter(x => !x.expired).map(x => x.created_at).sort().pop() ?? null;
+    await sql`insert into app_settings (key, value) values ('son_gece_yedegi', ${sql.json({ at })}) on conflict (key) do update set value = excluded.value, updated_at = now()`;
+    return at;
+  } catch { return (c?.value as { at: string | null } | undefined)?.at ?? null; } finally { clearTimeout(t); }
 }
