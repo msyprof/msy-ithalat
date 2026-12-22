@@ -127,6 +127,24 @@ async function stepFx(log: string[]) {
         action: wChg > 0 && expAmt > 0 ? 'Ödenmemiş bakiyeleri öne çekmeyi veya kur sabitlemeyi bankanızla değerlendirin.' : wChg < 0 && expAmt > 0 ? 'Düşüş ödeme için uygun bir fırsat olabilir.' : null, impact, ...src });
     }
   }
+  // Yuan/dolar çapraz kuru (1 USD = ? CNY), TCMB USD/TL ÷ CNY/TL. Yuan değer kazanırsa (kur düşerse) Çinli
+  // tedarikçiler dolar fiyatlarını artırma eğiliminde olur; değer kaybederse pazarlık payı doğar.
+  {
+    const x = await sql`select u.day::text, (u.rate / c.rate)::float as r from radar_fx u join radar_fx c on c.day = u.day and c.code = 'CNY' where u.code = 'USD' order by u.day desc limit 30`;
+    if (x.length >= 2) {
+      const now = x[0].r as number, wk = (x.find(r => r.day <= addDays(t.day!, -7)) ?? x[x.length - 1]).r as number, m30 = x[x.length - 1].r as number;
+      const w = now / wk - 1, m = now / m30 - 1;
+      const src2 = { source_name: `TCMB kurlarından hesaplanan USD/CNY, ${trDate(t.day)}`, source_url: 'https://www.tcmb.gov.tr/kurlar/today.xml', source_date: t.day, verified: true };
+      const mk = (chg: number, period: string, key: string) => addEvent({ fp: `fx:USDCNY:${key}`, cat: 'doviz', kind: chg < 0 ? 'risk' : 'firsat', level: Math.abs(chg) >= 0.03 ? 'yuksek' : 'orta',
+        title: `Yuan ${chg < 0 ? 'değer kazandı' : 'değer kaybetti'}: USD/CNY ${period} ${pct(chg)} (${now.toFixed(4)})`,
+        body: chg < 0 ? `1 dolar artık ${now.toFixed(4)} yuan ediyor (önce ${(now / (1 + chg)).toFixed(4)}). Çinli tedarikçilerin yuan cinsinden maliyeti dolar karşısında arttığı için yeni siparişlerde dolar fiyatlarını yükseltme isteği gelebilir.`
+          : `1 dolar artık ${now.toFixed(4)} yuan ediyor (önce ${(now / (1 + chg)).toFixed(4)}). Dolarınız Çin'de daha çok yuan ediyor; tedarikçinin yuan maliyeti değişmediyse yeni siparişlerde fiyat indirimi isteyebilirsiniz.`,
+        action: chg < 0 ? 'Bekleyen proforma ve teklifleri mümkünse mevcut dolar fiyatıyla sabitleyin.' : 'Yeni sipariş görüşmelerinde kur avantajını fiyat pazarlığında kullanın.', ...src2 });
+      const wkKey = `${t.day.slice(0, 4)}-${Math.ceil((Date.parse(t.day) - Date.parse(t.day.slice(0, 4) + '-01-01')) / 6048e5)}`;
+      if (Math.abs(w) >= 0.015) await mk(w, 'son bir haftada', 'h:' + wkKey);
+      else if (Math.abs(m) >= 0.025) await mk(m, 'son bir ayda', 'a:' + t.day.slice(0, 7));
+    }
+  }
   // Açık dosyalarda maliyet kuru ile bugünkü kur arasındaki fark (kesinleşmemiş maliyetler)
   const usd = (await sql`select rate::float from radar_fx where code = 'USD' order by day desc limit 1`)[0]?.rate as number;
   const files = await sql`select f.id, f.file_no, f.title, c.* from import_files f join import_costs c on c.file_id = f.id where f.status < 6 and not c.is_final and c.fx_rate > 0 and coalesce(f.currency, 'USD') = 'USD'`;
@@ -143,7 +161,7 @@ async function stepFx(log: string[]) {
       body: `Dosyanın maliyet hesabında kur ${ci.fx_rate.toFixed(4)}, bugün ${usd.toFixed(4)}. Bugünkü kurla toplam geliş maliyeti ${fmtTL(totA)} yerine ${fmtTL(totB)} (${fmtTL(totB - totA)} fark). Ürün başına farklar “Dosyalara etki” sekmesinde.`,
       impact: { files: [f.file_no], amount_try: r2(totB - totA) }, ...src });
   }
-  log.push(`Döviz: USD ${t.rates.USD.toFixed(4)}, EUR ${t.rates.EUR?.toFixed(4) ?? '—'}, CNY ${t.rates.CNY?.toFixed(4) ?? '—'} (${trDate(t.day)})`);
+  log.push(`Döviz: USD ${t.rates.USD.toFixed(4)}, EUR ${t.rates.EUR?.toFixed(4) ?? '—'}, CNY ${t.rates.CNY?.toFixed(4) ?? '—'}${t.rates.CNY ? `, USD/CNY ${(t.rates.USD / t.rates.CNY).toFixed(4)}` : ''} (${trDate(t.day)})`);
 }
 
 // ───────────────────────── 2. Resmî Gazete ─────────────────────────

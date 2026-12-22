@@ -61,9 +61,12 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ s
     const [{ files }] = await sql`select count(*)::int as files from import_files where status < 6 and not is_historic`;
     const [{ unpaid }] = await sql`select coalesce(sum(p.amount), 0)::float as unpaid from payments p join import_files f on f.id = p.file_id where p.paid_at is null and f.status < 6 and coalesce(p.currency, 'USD') = 'USD'`;
     const k = (code: string) => { const a = last(code), b = last(code, 1); const c = chg(a?.rate, b?.rate); return <div className="kpi"><span>{code}/TL (TCMB satış)</span><b>{a ? a.rate.toLocaleString('tr-TR', { minimumFractionDigits: 4 }) : '—'}</b><small style={{ color: c == null ? undefined : c > 0 ? 'var(--red)' : 'var(--ok)' }}>{c == null ? (a ? fmtDate(a.day) : 'tarama bekleniyor') : `${c > 0 ? '▲' : '▼'} %${fmtNum(Math.abs(c), 2)} · ${fmtDate(a!.day)}`}</small></div>; };
+    const cross = (i: number) => { const u = fx.filter(r => r.code === 'USD')[i], c = u && fx.find(r => r.code === 'CNY' && r.day === u.day); return u && c ? { day: u.day as string, rate: (u.rate as number) / (c.rate as number) } : undefined; };
+    const xa = cross(0), xb = cross(1), xc = chg(xa?.rate, xb?.rate);
     const unseen = open.filter(e => !e.seen_at).map(e => Number(e.id));
     return <>{head}{tabs}{errBox}
       <div className="kpis" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(170px,1fr))' }}>{k('USD')}{k('EUR')}{k('CNY')}
+        <div className="kpi" title="1 ABD doları kaç Çin yuanı eder (TCMB kurlarından hesaplanır). Düşerse yuan değer kazanıyor demektir: Çinli tedarikçiler dolar fiyatını artırmak isteyebilir."><span>USD/CNY (1 $ = ? ¥)</span><b>{xa ? xa.rate.toLocaleString('tr-TR', { minimumFractionDigits: 4, maximumFractionDigits: 4 }) : '—'}</b><small style={{ color: xc == null ? undefined : xc < 0 ? 'var(--red)' : 'var(--ok)' }}>{xc == null ? (xa ? fmtDate(xa.day) : 'tarama bekleniyor') : `${xc > 0 ? '▲' : '▼'} %${fmtNum(Math.abs(xc), 2)} · ${xc < 0 ? 'yuan güçleniyor' : 'yuan zayıflıyor'}`}</small></div>
         <div className="kpi"><span>Açık ithalat dosyası</span><b>{files}</b><small>teslim edilmemiş</small></div>
         <div className="kpi"><span>Ödenmemiş bakiye</span><b>{usdf(unpaid)}</b><small>{last('USD') ? `≈ ${tl(unpaid * last('USD')!.rate)}` : ''}</small></div>
         <div className={'kpi' + (budget.over ? ' r' : '')}><span>Yapay zekâ bu ay</span><b>{usdf(budget.spent, 2)}</b><small>tavan {budget.limit ? usdf(budget.limit) : 'yok'}</small></div></div>
@@ -81,16 +84,23 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ s
     const get = (d: string, c: string) => fx.find(r => r.day === d && r.code === c)?.rate as number | undefined;
     const usdSeries = days.map(d => get(d, 'USD')).filter(Boolean).reverse() as number[];
     const mn = Math.min(...usdSeries), mx = Math.max(...usdSeries);
-    const pts = usdSeries.map((v, i) => `${(i / Math.max(1, usdSeries.length - 1)) * 600},${mx === mn ? 60 : 110 - ((v - mn) / (mx - mn)) * 100}`).join(' ');
+    const pts = usdSeries.map((v, i) => `${50 + (i / Math.max(1, usdSeries.length - 1)) * 545},${mx === mn ? 60 : 110 - ((v - mn) / (mx - mn)) * 100}`).join(' ');
     const unpaid = await sql`select f.file_no, p.kind, p.amount::float, coalesce(p.currency, 'USD') as currency, p.due_date::text from payments p join import_files f on f.id = p.file_id where p.paid_at is null and f.status < 6 order by p.due_date nulls last`;
     const wk = (c: string) => fx.filter(r => r.code === c && r.day <= new Date(Date.parse(today) - 7 * 864e5).toISOString().slice(0, 10))[0]?.rate as number | undefined;
     const ev = await sql`select * from radar_events where cat in ('doviz','ekonomi') order by id desc limit 30`;
     return <>{head}{tabs}{errBox}
       <div className="card"><h2>USD/TL son {usdSeries.length} iş günü</h2>{usdSeries.length < 2 ? <Empty>Kur geçmişi ilk taramadan sonra oluşur.</Empty> :
         <svg viewBox="0 0 600 120" style={{ width: '100%', maxWidth: 700, height: 140 }} role="img" aria-label="USD/TL grafiği"><polyline points={pts} fill="none" stroke="#d0021b" strokeWidth="2.5" /><text x="0" y="118" fontSize="11" fill="#666">{mn.toFixed(2)}</text><text x="0" y="12" fontSize="11" fill="#666">{mx.toFixed(2)}</text></svg>}
-        <div className="scroll"><table className="t"><thead><tr><th>Tarih</th><th className="n">USD</th><th className="n">EUR</th><th className="n">CNY</th></tr></thead><tbody>
-          {days.slice(0, 15).map(d => <tr key={d}><td>{fmtDate(d)}</td><td className="n">{get(d, 'USD')?.toFixed(4) ?? '—'}</td><td className="n">{get(d, 'EUR')?.toFixed(4) ?? '—'}</td><td className="n">{get(d, 'CNY')?.toFixed(4) ?? '—'}</td></tr>)}</tbody></table></div>
-        <p className="sml muted">Kaynak: TCMB döviz satış kurları (günlük, resmî).</p></div>
+        <div className="scroll"><table className="t"><thead><tr><th>Tarih</th><th className="n">USD</th><th className="n">EUR</th><th className="n">CNY</th><th className="n">USD/CNY (1 $ = ? ¥)</th></tr></thead><tbody>
+          {days.slice(0, 15).map(d => { const u = get(d, 'USD'), c = get(d, 'CNY'); return <tr key={d}><td>{fmtDate(d)}</td><td className="n">{u?.toFixed(4) ?? '—'}</td><td className="n">{get(d, 'EUR')?.toFixed(4) ?? '—'}</td><td className="n">{c?.toFixed(4) ?? '—'}</td><td className="n"><b>{u && c ? (u / c).toFixed(4) : '—'}</b></td></tr>; })}</tbody></table></div>
+        <p className="sml muted">Kaynak: TCMB döviz satış kurları (günlük, resmî). USD/CNY, USD/TL ÷ CNY/TL olarak hesaplanır; piyasadaki yuan/dolar kuruna çok yakındır ama birebir aynı değildir.</p></div>
+      {(() => { const s = days.map(d => { const u = get(d, 'USD'), c = get(d, 'CNY'); return u && c ? u / c : null; }).filter((v): v is number => v != null).reverse();
+        if (s.length < 2) return null; const a = Math.min(...s), z = Math.max(...s);
+        const pp = s.map((v, i) => `${50 + (i / Math.max(1, s.length - 1)) * 545},${z === a ? 60 : 110 - ((v - a) / (z - a)) * 100}`).join(' ');
+        const w = s[s.length - 1] / s[0] - 1;
+        return <div className="card"><h2>USD/CNY son {s.length} iş günü</h2>
+          <svg viewBox="0 0 600 120" style={{ width: '100%', maxWidth: 700, height: 140 }} role="img" aria-label="USD/CNY grafiği"><polyline points={pp} fill="none" stroke="#2b2e33" strokeWidth="2.5" /><text x="0" y="118" fontSize="11" fill="#666">{a.toFixed(4)}</text><text x="0" y="12" fontSize="11" fill="#666">{z.toFixed(4)}</text></svg>
+          <p className="sml" style={{ margin: 0 }}>Dönem boyunca {w < 0 ? <b style={{ color: 'var(--red)' }}>yuan %{fmtNum(Math.abs(w * 100), 2)} değer kazandı</b> : <b style={{ color: 'var(--ok)' }}>yuan %{fmtNum(w * 100, 2)} değer kaybetti</b>}. Yuan güçlenirse Çinli tedarikçiler dolar fiyatlarını artırmak isteyebilir; zayıflarsa fiyat pazarlığı için fırsattır. Haftalık %1,5 veya aylık %2,5 üzeri harekette uyarı çıkar.</p></div>; })()}
       <div className="card"><h2>Ödenmemiş bakiyelerin kur riski</h2>{!unpaid.length ? <Empty>Ödenmemiş ödeme yok.</Empty> : <div className="scroll"><table className="t"><thead><tr><th>Dosya</th><th>Ödeme</th><th className="n">Tutar</th><th>Vade</th><th className="n">Bugünkü TL karşılığı</th><th className="n">Bir haftalık kur farkı</th></tr></thead><tbody>
         {unpaid.map((p, i) => { const r = last(p.currency)?.rate, w = wk(p.currency); return <tr key={i}><td><Link href={`/dosyalar/${p.file_no}?sekme=odemeler`}>{p.file_no}</Link></td><td>{p.kind}</td><td className="n">{fmtNum(p.amount)} {p.currency}</td><td>{fmtDate(p.due_date)}</td><td className="n">{r ? tl(p.amount * r) : '—'}</td><td className="n" style={{ color: r && w ? (r > w ? 'var(--red)' : 'var(--ok)') : undefined }}>{r && w ? (r > w ? '+' : '') + tl(p.amount * (r - w)) : '—'}</td></tr>; })}</tbody></table></div>}</div>
       <div className="card"><h2>Döviz ve ekonomi uyarıları</h2><List rows={ev} empty="Henüz uyarı yok. Günlük %1,5 veya haftalık %3 üzeri kur hareketlerinde uyarı oluşur." /></div></>;
