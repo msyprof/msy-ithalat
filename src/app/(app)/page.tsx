@@ -8,6 +8,7 @@ import { STATUS, fmtUsd, fmtDate, daysUntil, num, todayIst } from '@/lib/domain'
 import { docReminder } from '@/lib/declaration';
 import { ceCoverage } from '@/lib/doccompare';
 import { latestDbBackupAt } from '@/lib/backup';
+import { aiBudget } from '@/lib/ai';
 
 type Alert = { r: boolean; t: string; s: string; href: string };
 export default async function Panel() {
@@ -28,6 +29,12 @@ export default async function Panel() {
       if (rem === 'hazirla') alerts.push({ r: true, t: `${no}: yüklemeden önce uygunluk beyanı hazırlayın`, s: `İmzalı beyanı olmayan: ${miss.join(', ')}. Taslak hazır; üreticiye yüklemeden önce imzalatın.`, href: `/dosyalar/${no}/beyan` });
       if (rem === 'eksik') alerts.push({ r: true, t: `${no}: limana yaklaşıyor, imzalı uygunluk beyanı eksik`, s: `${miss.join(', ')} · TSE başvurusu ve gümrük belgelerini kontrol edin.`, href: base + 'tse' }); }
     const err = x.docs.filter(d => d.ai_status === 'hata').length; if (err) alerts.push({ r: false, t: `${no}: ${err} belge okunamadı`, s: 'Belgeyi yeniden okutun veya değerleri elle girin.', href: base + 'belgeler' });
+  }
+  if (can(me.role, 'radar')) {
+    const rr = await sql`select id, title, body, cat from radar_events where seen_at is null and level = 'yuksek' and kind = 'risk' order by id desc limit 5`;
+    for (const r of rr) alerts.push({ r: true, t: `Radar: ${r.title}`, s: String(r.body).split('\n')[0].slice(0, 160), href: '/radar' });
+    const b = await aiBudget().catch(() => null);
+    if (b && b.limit > 0 && b.spent >= b.limit * 0.8) alerts.push({ r: b.over, t: b.over ? 'Aylık yapay zekâ bütçesi doldu' : 'Yapay zekâ bütçesinin %80’i kullanıldı', s: `${b.spent.toFixed(2)} $ / ${b.limit} $. ${b.over ? 'Radarın yapay zekâ işleri ay sonuna kadar durdu.' : ''}`, href: '/radar?sekme=ayarlar' });
   }
   const [ta] = await sql`select count(*)::int as n from tariff_alerts where resolved_at is null`;
   if (ta?.n) alerts.push({ r: true, t: `Tarife değişikliği: ${ta.n} üründe GTİP yeniden kontrol edilmeli`, s: 'Yeni tarife cetvelinde kodu değişen veya kalkan ürünler var. Kodlar otomatik değiştirilmedi.', href: '/gumruk' });

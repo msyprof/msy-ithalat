@@ -24,3 +24,7 @@ grant select, insert, update, delete on msy.ugd_tebligler, msy.ugd_kodlar to msy
 grant select, insert, update, delete on msy.trade_measures, msy.trade_measure_codes to msy_app;
 grant select, insert, update, delete on msy.app_settings, msy.doc_drafts to msy_app;
 grant select, insert, update on msy.backup_runs to msy_app; grant usage, select on sequence msy.backup_runs_id_seq to msy_app;
+grant select, insert, update, delete on msy.radar_fx, msy.radar_sources, msy.radar_reports, msy.freight_quotes to msy_app;
+grant select, insert, update on msy.radar_events to msy_app;
+grant select, insert on msy.ai_usage to msy_app;
+grant usage, select on sequence msy.radar_events_id_seq, msy.freight_quotes_id_seq, msy.ai_usage_id_seq to msy_app;

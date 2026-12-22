@@ -2,6 +2,7 @@ import type { Perm } from './roles';
 export type Mod = { slug: string; label: string; grp: string; perm: Perm; stage?: number; desc?: string };
 export const MODULES: Mod[] = [
   { slug: '', label: 'Panel', grp: 'Genel', perm: 'panel' },
+  { slug: 'radar', label: 'Ekonomik radar', grp: 'Genel', perm: 'radar', desc: 'Döviz, mevzuat, Çin, navlun gelişmeleri ve ithalat dosyalarına etkisi.' },
   { slug: 'dosyalar', label: 'İthalat dosyaları', grp: 'Genel', perm: 'dosya', desc: 'İthalat dosyaları, durum akışı ve sevkiyat takibi.' },
   { slug: 'belgeler', label: 'Belge arşivi', grp: 'Belgeler', perm: 'belge', desc: 'Belge yükleme, “yüklenmesi gereken belgeler” listesi ve güvenli arşiv.' },
   { slug: 'kontrol', label: 'Belge kontrolü', grp: 'Belgeler', perm: 'belge', desc: 'Proforma, CI, Packing List ve B/L karşılaştırması.' },

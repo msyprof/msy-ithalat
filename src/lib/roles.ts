@@ -1,5 +1,5 @@
 export type Role = 'yonetici' | 'ithalat' | 'muhasebe' | 'izleyici';
-export type Perm = 'panel' | 'dosya' | 'belge' | 'tedarikci' | 'urun' | 'gumruk' | 'odeme' | 'maliyet' | 'aktarim' | 'guvenlik' | 'kullanici';
+export type Perm = 'panel' | 'dosya' | 'belge' | 'tedarikci' | 'urun' | 'gumruk' | 'odeme' | 'maliyet' | 'aktarim' | 'guvenlik' | 'kullanici' | 'radar';
 
 export const ROLE_LABELS: Record<Role, string> = {
   yonetici: 'Yönetici', ithalat: 'İthalat sorumlusu', muhasebe: 'Muhasebe', izleyici: 'İzleyici',

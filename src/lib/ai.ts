@@ -2,6 +2,7 @@
 // Belgeleri yapay zekâ ile okuyup yapılandırılmış veriye çevirir.
 // Sağlayıcı: Anthropic Claude API (canlı) veya "mock" (yalnızca test: belgenin içine gömülü örnek veriyi okur).
 import readXlsxFile from 'read-excel-file/node';
+import { sql } from './db';
 
 export type Extracted = Record<string, unknown> & { confidence?: number };
 
@@ -56,18 +57,53 @@ export async function extract(docType: string, buf: Buffer, mime: string): Promi
   const prompt = PROMPTS[docType];
   if (!prompt) throw new Error('Bu belge türü için yapay zekâ okuması tanımlı değil');
   const { text, model } = await callClaude([...await asContent(buf, mime), { type: 'text', text: prompt + '\n' + COMMON }],
-    'You extract data from import/trade documents for an import management system. Be exact; never invent values.', 4000);
+    'You extract data from import/trade documents for an import management system. Be exact; never invent values.', 4000, { feature: 'belge' });
   return { data: parseJson(text), model };
 }
 
 /** Claude'a tek mesaj gönderir, metin cevabı döndürür. Hata mesajları Türkçe. */
-export async function callClaude(content: unknown[], system: string, maxTokens = 2000, extra: { tools?: unknown[]; timeoutMs?: number } = {}): Promise<{ text: string; model: string; content: Record<string, unknown>[]; stop: string }> {
+export async function callClaude(content: unknown[], system: string, maxTokens = 2000, extra: AiExtra = {}): Promise<{ text: string; model: string; content: Record<string, unknown>[]; stop: string }> {
   return claudeMessages([{ role: 'user', content }], system, maxTokens, extra);
 }
 
 /** Çok adımlı mesajlaşma (ör. web araması "pause_turn" ile durursa devam ettirmek için). */
-export async function claudeMessages(messages: { role: string; content: unknown }[], system: string, maxTokens = 2000, extra: { tools?: unknown[]; timeoutMs?: number } = {}): Promise<{ text: string; model: string; content: Record<string, unknown>[]; stop: string }> {
+export type AiExtra = { tools?: unknown[]; timeoutMs?: number; feature?: string };
+
+/** Bu ayki yapay zekâ harcaması ve bütçe ayarı. */
+export async function aiBudget() {
+  const [b] = await sql`select value from app_settings where key = 'ai_butce'`;
+  const [u] = await sql`select coalesce(sum(cost_usd), 0)::float as spent from ai_usage where at >= date_trunc('month', now() at time zone 'Europe/Istanbul') at time zone 'Europe/Istanbul'`;
+  const v = (b?.value ?? {}) as { aylik_usd?: number; tum_isleri_durdur?: boolean };
+  const limit = Number(v.aylik_usd ?? 15);
+  return { limit, spent: Number(u?.spent ?? 0), stopAll: !!v.tum_isleri_durdur, over: limit > 0 && Number(u?.spent ?? 0) >= limit };
+}
+
+/** Radar işleri bütçe aşılınca durur. Diğer işler (belge okuma, GTİP) yalnızca "tüm işleri durdur" açıksa durur. */
+async function checkBudget(feature: string) {
+  try {
+    const b = await aiBudget();
+    if (b.over && (feature.startsWith('radar') || b.stopAll))
+      throw new Error(`Aylık yapay zekâ bütçesi doldu (${b.spent.toFixed(2)} $ / ${b.limit} $). Radar > Ayarlar bölümünden artırabilirsiniz.`);
+  } catch (e) { if (String((e as Error).message).startsWith('Aylık')) throw e; /* ayar okunamadıysa işi engelleme */ }
+}
+
+async function logUsage(feature: string, model: string, usage: Record<string, unknown> | undefined) {
+  try {
+    const u = usage ?? {};
+    const inTok = Number(u.input_tokens ?? 0) + Number(u.cache_creation_input_tokens ?? 0) * 1.25 + Number(u.cache_read_input_tokens ?? 0) * 0.1;
+    const outTok = Number(u.output_tokens ?? 0);
+    const searches = Number((u.server_tool_use as Record<string, unknown> | undefined)?.web_search_requests ?? 0);
+    const [p] = await sql`select value from app_settings where key = 'ai_fiyat'`;
+    const f = (p?.value ?? {}) as { girdi_mtok?: number; cikti_mtok?: number; arama_adet?: number };
+    const cost = inTok / 1e6 * Number(f.girdi_mtok ?? 2) + outTok / 1e6 * Number(f.cikti_mtok ?? 10) + searches * Number(f.arama_adet ?? 0.01);
+    await sql`insert into ai_usage ${sql({ feature, model, input_tokens: Math.round(inTok), output_tokens: outTok, web_searches: searches, cost_usd: Math.round(cost * 10000) / 10000 })}`;
+  } catch (e) { console.error('ai-usage', (e as Error).message); }
+}
+
+export async function claudeMessages(messages: { role: string; content: unknown }[], system: string, maxTokens = 2000, extra: AiExtra = {}): Promise<{ text: string; model: string; content: Record<string, unknown>[]; stop: string }> {
   if (aiProvider() !== 'anthropic') throw new Error('Yapay zekâ anahtarı (ANTHROPIC_API_KEY) henüz tanımlı değil');
+  const feature = extra.feature ?? 'diger';
+  await checkBudget(feature);
   const r = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: { 'x-api-key': process.env.ANTHROPIC_API_KEY!, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
@@ -85,6 +121,7 @@ export async function claudeMessages(messages: { role: string; content: unknown 
     throw new Error(`Yapay zekâ servisi hata verdi (${r.status})${tr ? ': ' + tr : msg ? ': ' + msg : ''}`);
   }
   const j = await r.json();
+  await logUsage(feature, String(j.model ?? aiModel()), j.usage);
   const text = (j.content ?? []).filter((c: { type: string }) => c.type === 'text').map((c: { text: string }) => c.text).join('');
   return { text, model: j.model ?? aiModel(), content: j.content ?? [], stop: String(j.stop_reason ?? '') };
 }

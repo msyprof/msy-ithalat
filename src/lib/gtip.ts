@@ -56,11 +56,11 @@ async function askJson(text: string, maxTokens: number): Promise<{ j: Record<str
     if (x >= 0 && y > x) { try { const arr = JSON.parse(body.slice(x, y + 1)); if (Array.isArray(arr)) return { headings: arr }; } catch { /* yok */ } }
     return null;
   };
-  let r = await callClaude([{ type: 'text', text }], SYSTEM, maxTokens);
+  let r = await callClaude([{ type: 'text', text }], SYSTEM, maxTokens, { feature: 'gtip' });
   let j = tryParse(r.text);
   if (!j) {
     console.error('gtip-json-1', r.text.slice(0, 300));
-    r = await callClaude([{ type: 'text', text: text + '\n\nÖNEMLİ: Cevabın YALNIZCA tek bir JSON nesnesi olsun. Açıklama yazma, kod bloğu kullanma. Metinleri kısa tut.' }], SYSTEM, maxTokens + 1500);
+    r = await callClaude([{ type: 'text', text: text + '\n\nÖNEMLİ: Cevabın YALNIZCA tek bir JSON nesnesi olsun. Açıklama yazma, kod bloğu kullanma. Metinleri kısa tut.' }], SYSTEM, maxTokens + 1500, { feature: 'gtip' });
     j = tryParse(r.text);
     if (!j) { console.error('gtip-json-2', r.text.slice(0, 300)); throw new Error('Yapay zekâ cevabı okunamadı. Lütfen “Yeniden kontrol et” ile tekrar deneyin.'); }
   }

@@ -168,7 +168,7 @@ export async function obligationsFor(code: string, name: string, specs: string, 
     const msgs: { role: string; content: unknown }[] = [{ role: 'user', content: [{ type: 'text', text: q }] }];
     let searchErr = ''; let r: Awaited<ReturnType<typeof claudeMessages>> | null = null; const allContent: Record<string, unknown>[] = []; let allText = '';
     for (let turn = 0; turn < 4; turn++) {
-      try { r = await claudeMessages(msgs, OB_SYSTEM, 12000, { tools, timeoutMs: 170_000 }); }
+      try { r = await claudeMessages(msgs, OB_SYSTEM, 12000, { tools, timeoutMs: 170_000, feature: 'yukumluluk' }); }
       catch (e) { searchErr = (e as Error).message.slice(0, 160); break; }
       allContent.push(...r.content); allText += r.text;
       if (r.stop !== 'pause_turn') break;
@@ -182,14 +182,14 @@ export async function obligationsFor(code: string, name: string, specs: string, 
     if (!j && !searchErr) {
       // Araştırma metnini ikinci, kısa bir çağrıyla JSON'a çevir (web araması yapılmaz)
       console.error('yukumluluk-json', diag, r.text.slice(-400));
-      const fix = await callClaude([{ type: 'text', text: `Aşağıdaki araştırma notlarını YALNIZCA şu JSON biçimine çevir, başka hiçbir şey yazma: {"items":[{"title":string,"status":"zorunlu"|"kontrol"|"yok","detail":string,"source":string,"url":string}],"summary":string,"regulations":[string],"standards":[{"code":string,"title":string,"regulation":string,"note":string}],"label":{"required":boolean,"marks":[string],"fields":[{"field":string,"example":string,"where":string,"basis":string}],"notes":string}}\n\nNotlar:\n${(r.text || '(metin yok)').slice(-12000)}\n\nOkunan kaynaklar:\n${r.content.flatMap(b => Array.isArray(b.content) ? (b.content as { title?: string; url?: string }[]).map(x => `- ${x.title ?? ''} ${x.url ?? ''}`) : []).slice(0, 25).join('\n')}` }], OB_SYSTEM, 6000);
+      const fix = await callClaude([{ type: 'text', text: `Aşağıdaki araştırma notlarını YALNIZCA şu JSON biçimine çevir, başka hiçbir şey yazma: {"items":[{"title":string,"status":"zorunlu"|"kontrol"|"yok","detail":string,"source":string,"url":string}],"summary":string,"regulations":[string],"standards":[{"code":string,"title":string,"regulation":string,"note":string}],"label":{"required":boolean,"marks":[string],"fields":[{"field":string,"example":string,"where":string,"basis":string}],"notes":string}}\n\nNotlar:\n${(r.text || '(metin yok)').slice(-12000)}\n\nOkunan kaynaklar:\n${r.content.flatMap(b => Array.isArray(b.content) ? (b.content as { title?: string; url?: string }[]).map(x => `- ${x.title ?? ''} ${x.url ?? ''}`) : []).slice(0, 25).join('\n')}` }], OB_SYSTEM, 6000, { feature: 'yukumluluk' });
       j = findItemsJson(fix.text);
     }
     {
       if (!j) {
         // Son çare: web araması olmadan, genel mevzuat bilgisiyle liste üret ve bunu açıkça belirt
         console.error('yukumluluk-yedek', diag);
-        const fb = await callClaude([{ type: 'text', text: q }], OB_SYSTEM, 6000);
+        const fb = await callClaude([{ type: 'text', text: q }], OB_SYSTEM, 6000, { feature: 'yukumluluk' });
         j = findItemsJson(fb.text); model = fb.model;
         if (!j) throw new Error(`Araştırma sonucu okunamadı (${diag}). “Yeniden araştır” ile tekrar deneyin.`);
         j.summary = `UYARI: Bu sefer resmî sitelerde arama yapılamadı (${diag}); liste yapay zekânın genel mevzuat bilgisine dayanıyor, müşavirinizle mutlaka kontrol edin. ` + (j.summary ?? '');
@@ -210,7 +210,7 @@ export async function recognizeImage(b64: string, mime: string) {
   if (b64.length > 7_000_000) throw new Error('Fotoğraf çok büyük.');
   if (aiProvider() === 'mock') return { name: 'Benzinli tırpan (test modu)', brand: '', model: '', specs: '52 cc benzinli motor', notes: '' };
   const r = await callClaude([{ type: 'image', source: { type: 'base64', media_type: mime, data: b64 } }, { type: 'text', text: 'Bu fotoğraftaki ürünü gümrük sınıflandırması için tanımla. Etikette yazanları oku (marka, model, güç, voltaj, motor hacmi vb.). Yalnızca JSON: {"name":"Türkçe ürün adı","brand":string,"model":string,"specs":"Türkçe teknik özellikler (güç kaynağı, motor, kullanım amacı, malzeme)","notes":"emin olmadığın noktalar"}' }],
-    'Ürün fotoğraflarını gümrük sınıflandırması için tanımlayan asistansın. Görmediğini uydurma. Yalnızca JSON cevap ver.', 800);
+    'Ürün fotoğraflarını gümrük sınıflandırması için tanımlayan asistansın. Görmediğini uydurma. Yalnızca JSON cevap ver.', 800, { feature: 'foto' });
   const t = r.text.replace(/```(?:json)?/gi, ''); const a = t.indexOf('{'), b = t.lastIndexOf('}');
   try { const j = JSON.parse(t.slice(a, b + 1)); return { name: String(j.name ?? ''), brand: String(j.brand ?? ''), model: String(j.model ?? ''), specs: String(j.specs ?? ''), notes: String(j.notes ?? '') }; }
   catch { throw new Error('Fotoğraf tanınamadı. Daha net bir fotoğraf deneyin.'); }
