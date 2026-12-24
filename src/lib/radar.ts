@@ -53,7 +53,7 @@ async function fetchText(url: string, ms = 12_000): Promise<string | null> {
   if (process.env.RADAR_TEST_DIR && process.env.MAIL_DEV === '1') {
     const { readFileSync, existsSync } = await import('node:fs');
     const map = JSON.parse(readFileSync(process.env.RADAR_TEST_DIR + '/map.json', 'utf8')) as Record<string, string>;
-    const f = map[url]; if (!f || !existsSync(process.env.RADAR_TEST_DIR + '/' + f)) return null;
+    const f = map[url]; if (!f || !existsSync(process.env.RADAR_TEST_DIR + '/' + f)) { fetchErrors[url] = map['hata:' + url] ?? 'HTTP 404'; return null; }
     return new TextDecoder(f.endsWith('.1254') ? 'windows-1254' : 'utf-8').decode(readFileSync(process.env.RADAR_TEST_DIR + '/' + f));
   }
   const ac = new AbortController(); const t = setTimeout(() => ac.abort(), ms);
@@ -196,13 +196,20 @@ async function stepResmiGazete(log: string[], usd: number) {
   if (Date.parse(from) < Date.parse(addDays(today, -7))) from = addDays(today, -7);
   const { prods, open } = await productsAndOpen();
   const prodList = prods.filter(p => p.gtip).slice(0, 150).map(p => `${p.model} | ${p.description} | ${p.gtip}`).join('\n');
-  let scanned = 0, hits = 0, events = 0, aiCalls = 0, fetched = false; let last = st.last as string | undefined;
+  let scanned = 0, hits = 0, events = 0, aiCalls = 0, fetched = false; const skipped: string[] = []; let last = st.last as string | undefined;
   for (let d = from; Date.parse(d) <= Date.parse(today); d = addDays(d, 1)) {
     const [y, m, dd] = d.split('-');
     const pages = [`https://www.resmigazete.gov.tr/eskiler/${y}/${m}/${y}${m}${dd}.htm`, `https://www.resmigazete.gov.tr/eskiler/${y}/${m}/${y}${m}${dd}M1.htm`];
     const base = `https://www.resmigazete.gov.tr/eskiler/${y}/${m}/`;
     const htmls = await Promise.all(pages.map(u => fetchText(u, 10_000)));
-    if (!htmls[0]) { if (!fetched && d !== today) throw new Error(`Resmî Gazete sitesine ulaşılamadı (${fetchErrors[pages[0]] ?? ''})`); break; } fetched = true; // bugünkü sayı henüz yayımlanmamış ya da site cevap vermedi: bir sonraki taramada bu günden devam edilir
+    if (!htmls[0] && !htmls[1]) {
+      // Geçmiş bir günün sayfası yok (404): o gün gazete yayımlanmamıştır, sonraki güne geçilir. Aksi hâlde tarama o günde takılı kalırdı.
+      if (d !== today && fetchErrors[pages[0]] === 'HTTP 404') { fetched = true; skipped.push(trDate(d)); last = d; continue; }
+      // Bugünkü sayı henüz yayımlanmamış ya da site cevap vermedi: bir sonraki taramada bu günden devam edilir.
+      if (!fetched && d !== today) throw new Error(`Resmî Gazete sitesine ulaşılamadı (${fetchErrors[pages[0]] ?? ''})`);
+      break;
+    }
+    fetched = true;
     const links = new Map<string, string>();
     for (const html of htmls) if (html) for (const mm of html.matchAll(/<a[^>]+href="([^"]*?(\d{8}(?:M\d)?-\d+\.(?:htm|pdf)))"[^>]*>([\s\S]*?)<\/a>/gi)) {
       if (/ilan/i.test(mm[1]) || !mm[2].startsWith(`${y}${m}${dd}`)) continue; // ilân bölümü ve başka günlerin bağlantıları hariç
@@ -245,7 +252,7 @@ async function stepResmiGazete(log: string[], usd: number) {
   }
   if (Date.parse(from) > Date.parse(today)) { log.push('Resmî Gazete: bugünkü sayı daha önce okundu'); return; }
   if (last) await setSource('resmigazete', { last }, events > 0);
-  log.push(`Resmî Gazete: ${scanned} başlık tarandı, ${hits} ilgili olabilir, ${events} uyarı (${aiCalls} yapay zekâ çağrısı)`);
+  log.push(`Resmî Gazete: ${scanned} başlık tarandı, ${hits} ilgili olabilir, ${events} uyarı (${aiCalls} yapay zekâ çağrısı)${skipped.length ? `; sayı yayımlanmayan gün atlandı: ${skipped.join(', ')}` : ''}`);
 }
 
 // ───────────────────────── 3. Önlem listeleri ─────────────────────────
