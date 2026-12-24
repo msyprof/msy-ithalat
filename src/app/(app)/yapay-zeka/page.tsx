@@ -3,9 +3,12 @@ import { requireUser } from '@/lib/auth';
 import { sql } from '@/lib/db';
 import { PageHead, Empty } from '@/components/ui';
 import ActionForm from '@/components/ActionForm';
-import { aiBudget, aiProvider } from '@/lib/ai';
+import { aiBalance, aiBudget, aiProvider } from '@/lib/ai';
 import { fmtNum, fmtDate } from '@/lib/domain';
 import { saveBudget } from '../radar/actions';
+import { setBalance, addCredit } from './actions';
+
+const BUY = 'https://platform.claude.com/settings/billing';
 
 export const dynamic = 'force-dynamic';
 const FEAT: Record<string, string> = { belge: 'Belge okuma', gtip: 'GTİP kontrolü', yukumluluk: 'Yükümlülük araştırması', foto: 'Fotoğraftan ürün tanıma', radar_mevzuat: 'Radar: Resmî Gazete yorumu', radar_haber: 'Radar: günlük haber özeti', diger: 'Diğer' };
@@ -13,13 +16,13 @@ const usd = (n: number, d = 2) => Number(n).toLocaleString('tr-TR', { minimumFra
 const TZ = sql`'Europe/Istanbul'`;
 
 export default async function Page({ searchParams }: { searchParams: Promise<{ ay?: string }> }) {
-  await requireUser('yapayzeka');
+  const me = await requireUser('yapayzeka');
   const sp = await searchParams;
   const months = await sql`select to_char(gs, 'YYYY-MM') as m from generate_series(date_trunc('month', now() at time zone ${TZ}) - interval '5 months', date_trunc('month', now() at time zone ${TZ}), interval '1 month') gs order by gs desc`;
   const cur = months[0].m as string;
   const ay = /^\d{4}-\d{2}$/.test(sp.ay ?? '') ? sp.ay! : cur;
   const from = sql`(${ay + '-01'}::date::timestamp at time zone ${TZ})`, to = sql`((${ay + '-01'}::date + interval '1 month')::timestamp at time zone ${TZ})`;
-  const b = await aiBudget();
+  const b = await aiBudget(), bal = await aiBalance();
   const [k] = await sql`select
     coalesce(sum(cost_usd) filter (where at >= ${from} and at < ${to}), 0)::float as month,
     count(*) filter (where at >= ${from} and at < ${to})::int as calls,
@@ -43,6 +46,15 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ a
   return <>
     <PageHead title="Yapay zekâ maliyeti" sub="Paneldeki tüm yapay zekâ işlerinin harcaması: belge okuma, GTİP kontrolü, yükümlülük araştırması, fotoğraftan tanıma ve ekonomik radar." />
     {aiProvider() !== 'anthropic' && <div className="msg w" style={{ marginBottom: 14 }}>Yapay zekâ anahtarı tanımlı değil; harcama oluşmaz.</div>}
+    <div className="card"><div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
+      <div><div className="sml muted">Kalan bakiye (tahmini)</div>
+        <div style={{ fontSize: 32, fontWeight: 700, lineHeight: 1.25, color: bal?.low ? 'var(--red)' : undefined }}>{bal ? usd(bal.left) : 'Henüz yazılmadı'}</div>
+        <div className="sml muted">{!bal ? 'Anthropic sayfasındaki bakiyenizi bir kez yazın, program harcadıkça düşer.' : <>{bal.low ? 'Bakiye azaldı, kredi almanız iyi olur. ' : ''}{bal.days == null ? '' : `Son iki haftanın hızıyla yaklaşık ${fmtNum(bal.days)} gün yeter. `}Son güncelleme: {bal.at.toLocaleString('tr-TR', { timeZone: 'Europe/Istanbul', dateStyle: 'short', timeStyle: 'short' })}</>}</div></div>
+      <a className="btn p" href={BUY} target="_blank" rel="noopener noreferrer">Kredi satın al</a></div>
+      {me.role === 'yonetici' && <div className="form-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', marginTop: 16, paddingTop: 10, borderTop: '1px solid var(--ln)' }}>
+        {bal && <ActionForm action={addCredit} submit="Bakiyeye ekle" resetOnOk><label htmlFor="ekle">Kredi aldınız mı? Aldığınız tutar ($)</label><input id="ekle" name="tutar" className="fi" inputMode="decimal" required placeholder="ör. 25" /></ActionForm>}
+        <ActionForm action={setBalance} submit={bal ? 'Bakiyeyi düzelt' : 'Kaydet'} resetOnOk><label htmlFor="bakiye">Anthropic’te görünen bakiye ($)</label><input id="bakiye" name="tutar" className="fi" inputMode="decimal" required placeholder="ör. 18,40" /></ActionForm></div>}
+    </div>
     <div className="kpis">
       <div className={'kpi' + (b.over ? ' r' : '')}><span>Bu ay</span><b>{usd(b.spent)}</b><small>{b.limit ? `tavan ${usd(b.limit, 0)} · %${fmtNum(pctUsed, 0)}` : 'tavan yok'}</small></div>
       <div className="kpi"><span>Ay sonu tahmini</span><b>{forecast == null ? '—' : usd(forecast)}</b><small>bugüne kadarki hızla</small></div>
@@ -76,6 +88,6 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ a
         <div><label htmlFor="aylik_usd">Aylık tavan (USD, 0 = sınırsız)</label><input id="aylik_usd" name="aylik_usd" className="fi" inputMode="decimal" defaultValue={String(b.limit)} /></div>
         <div className="full"><label style={{ display: 'flex', gap: 8, alignItems: 'center', fontWeight: 400 }}><input type="checkbox" name="tum_isleri_durdur" value="1" defaultChecked={b.stopAll} />Tavan dolunca belge okuma, GTİP ve yükümlülük sorgularını da durdur</label>
           <p className="sml muted" style={{ margin: '4px 0 0' }}>İşaretli değilse tavan dolunca yalnızca radarın yapay zekâ işleri durur; belge okuma ve GTİP sorguları devam eder. %80’e gelince ana panelde uyarı çıkar.</p></div></div></ActionForm></div>
-    <p className="note">Tutarlar her çağrının kelime (token) sayısından hesaplanan tahmindir: girdi {p.girdi_mtok ?? 2} $ / 1 milyon token, çıktı {p.cikti_mtok ?? 10} $ / 1 milyon token, web araması {p.arama_adet ?? 0.01} $ / adet ({p.kaynak ?? 'Anthropic fiyat listesi'}). Kesin fatura Anthropic Console’dadır (console.anthropic.com → Usage / Billing). Kayıt 22.12.2026’da başladı; daha önceki kullanım yalnızca Console’da görünür.</p>
+    <p className="note">Tutarlar her çağrının kelime (token) sayısından hesaplanan tahmindir: girdi {p.girdi_mtok ?? 2} $ / 1 milyon token, çıktı {p.cikti_mtok ?? 10} $ / 1 milyon token, web araması {p.arama_adet ?? 0.01} $ / adet ({p.kaynak ?? 'Anthropic fiyat listesi'}). Kesin fatura Anthropic Console’dadır (platform.claude.com → Billing). Kayıt 22.12.2026’da başladı; daha önceki kullanım yalnızca Console’da görünür.</p>
   </>;
 }

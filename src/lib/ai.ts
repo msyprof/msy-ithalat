@@ -83,6 +83,17 @@ export async function aiBudget() {
   return { limit, spent: Number(u?.spent ?? 0), stopAll: !!v.tum_isleri_durdur, over: limit > 0 && Number(u?.spent ?? 0) >= limit };
 }
 
+/** Anthropic kalan bakiyeyi dışarı vermez: yöneticinin yazdığı bakiyeden, o andan sonraki kayıtlı harcama düşülür. */
+export async function aiBalance() {
+  const [r] = await sql`select (b.value->>'usd')::float as usd, (b.value->>'at')::timestamptz as at,
+    (select coalesce(sum(cost_usd), 0)::float from ai_usage where at >= (b.value->>'at')::timestamptz) as spent,
+    (select coalesce(sum(cost_usd), 0)::float from ai_usage where at > now() - interval '14 days') as d14, (select greatest(1, least(14, extract(epoch from now() - min(at)) / 86400))::float from ai_usage) as gun
+    from app_settings b where b.key = 'ai_bakiye'`;
+  if (!r) return null;
+  const left = Math.max(0, r.usd - r.spent), perDay = r.d14 / (r.gun ?? 14);
+  return { left, at: r.at as Date, low: left < 5, days: perDay > 0.001 ? Math.floor(left / perDay) : null };
+}
+
 /** Radar işleri bütçe aşılınca durur. Diğer işler (belge okuma, GTİP) yalnızca "tüm işleri durdur" açıksa durur. */
 async function checkBudget(feature: string) {
   try {
