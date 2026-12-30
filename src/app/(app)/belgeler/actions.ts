@@ -5,7 +5,7 @@ import { sql } from '@/lib/db';
 import { env } from '@/lib/env';
 import { ctx, s } from '@/lib/act';
 import { uploadUrl, getRaw, delRaw, putEncrypted, getDecrypted, sniff, MAX_UPLOAD } from '@/lib/storage';
-import { aiSupportsType, aiSupportsMime } from '@/lib/ai';
+import { aiSupportsType, aiSupportsMime, extract, withAi } from '@/lib/ai';
 import { processDocument } from '@/lib/docs';
 import { docType } from '@/lib/domain';
 import type { AState } from '@/components/ActionForm';
@@ -88,6 +88,21 @@ export async function rereadDoc(_: AState, fd: FormData): Promise<AState> {
   const r = await processDocument(id);
   revalidatePath(`/belgeler/${id}`);
   return r.error ? { error: 'Okunamadı: ' + r.error } : { ok: 'Belge yeniden okundu.' };
+}
+
+/** Eski etiket fotoğrafındaki bütün etiketleri okur. Mevcut okuma ve elle düzeltmeler korunur; okuma başarısızsa hiçbir şey değişmez. */
+export async function etiketAyir(id: string): Promise<{ ok?: number; error?: string }> {
+  const c = await ctx('belge');
+  const [d] = await sql`select id, file_id, mime, storage_key, original_name, ai_data from documents where id = ${String(id)} and doc_type = 'ET' and ai_status = 'okundu' and deleted_at is null and not (ai_data ? 'labels')`;
+  if (!d) return { ok: 0 };
+  try {
+    const buf = await getDecrypted(d.storage_key);
+    const { data } = await withAi({ ref: 'ET etiket ayırma', file_id: d.file_id, user_id: c.me.id }, () => extract('ET', buf, d.mime));
+    const labels = Array.isArray(data.labels) ? data.labels : [];
+    await sql`update documents set ai_data = ai_data || ${sql.json({ labels } as never)} where id = ${d.id}`;
+    await c.log('etiket_ayrildi', { belge: d.id, ad: d.original_name, modeller: labels.map((l: { model?: string }) => l?.model ?? null) });
+    revalidatePath('/dosyalar/[no]', 'page'); return { ok: labels.length };
+  } catch (e) { return { error: String((e as Error).message).slice(0, 200) }; }
 }
 
 /** Yapay zekânın okuduğu değerleri elle düzeltme. */

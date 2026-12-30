@@ -16,7 +16,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ q
       coalesce((select sum(qty * unit_price) from import_items where file_id = f.id), 0) as total,
       (select coalesce(json_agg(json_build_object('model', model, 'needs_cert', needs_cert)), '[]') from import_items where file_id = f.id) as items,
       (select coalesce(json_agg(json_build_object('id', id, 'doc_type', doc_type, 'original_name', original_name, 'ai_status', ai_status, 'item_models', item_models, 'label_kind', label_kind,
-        'ai_data', json_build_object('models_covered', ai_data->'models_covered', 'model', ai_data->>'model', 'label_type', ai_data->>'label_type'))), '[]') from documents where file_id = f.id and deleted_at is null) as docs
+        'ai_data', json_build_object('models_covered', ai_data->'models_covered', 'model', ai_data->>'model', 'label_type', ai_data->>'label_type', 'labels', ai_data->'labels'))), '[]') from documents where file_id = f.id and deleted_at is null) as docs
     from import_files f join suppliers s on s.id = f.supplier_id
     where ${q ? sql`(f.file_no ilike ${like} or f.title ilike ${like} or coalesce(f.container_no,'') ilike ${like} or exists (select 1 from import_items i where i.file_id = f.id and i.model ilike ${like}))` : sql`true`}
       and ${/^[0-6]$/.test(durum) ? sql`f.status = ${Number(durum)}` : sql`true`}

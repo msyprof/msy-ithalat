@@ -23,6 +23,7 @@ import Gerekenler from './beyan/Gerekenler';
 import { decide } from '@/app/(app)/kontrol/actions';
 import BelgeAc from '@/components/BelgeAc';
 import Etiketler from './Etiketler';
+import { extraLabels } from '@/lib/models';
 import { trashDoc, restoreDoc } from '@/app/(app)/belgeler/actions';
 import { ACTION_LABELS } from '@/lib/audit';
 import { STATUS, CUSTOMS, DOC_TYPES, docType, missingFor, costInput, fmtUsd, fmtDate, fmtNum, num, daysUntil, containerValid } from '@/lib/domain';
@@ -100,7 +101,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
           <div className="rn"><div className="rt"><div><b>{t.label}</b><span>{t.why}</span></div>
             <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>{eksik > 0 ? <span className={'pill ' + (k === 'x' ? 'r' : k === 's' ? 'w' : 'n')}>{eksik} belge eksik</span> : ok ? <span className="pill ok">Tamam</span> : !list.length ? <span className={'pill ' + (k === 'x' ? 'r' : 'n')}>Yüklenmedi</span> : null}
               <UploadButton no={no} type={t.code} label="Toplu yükle" multiple /></div></div>
-            {per === 'ET' && A.slots.length ? <Etiketler no={no} rows={A.slots} names={Object.fromEntries(items.map(i => [String(i.model), i.description ?? '']))} /> : <ModelSlots no={no} late={k === 'x' || k === 's'} type={per} rows={A.slots} prior={per === 'CE' ? prior : undefined} names={Object.fromEntries(items.map(i => [String(i.model), i.description ?? '']))} extra={per === 'UB' ? cePill : undefined} />}
+            {per === 'ET' && A.slots.length ? <Etiketler icinde={Object.fromEntries(docs.filter(x => x.doc_type === 'ET' && x.ai_data).map(x => [String(x.id), [x.ai_data.model, ...extraLabels(x).map(l => l.model)].filter(Boolean).map(String)]))} eski={docs.filter(x => x.doc_type === 'ET' && x.ai_status === 'okundu' && x.ai_data && !('labels' in x.ai_data)).map(x => String(x.id))} no={no} rows={A.slots} names={Object.fromEntries(items.map(i => [String(i.model), i.description ?? '']))} /> : <ModelSlots no={no} late={k === 'x' || k === 's'} type={per} rows={A.slots} prior={per === 'CE' ? prior : undefined} names={Object.fromEntries(items.map(i => [String(i.model), i.description ?? '']))} extra={per === 'UB' ? cePill : undefined} />}
             {list.length > 0 && (per !== 'ET' || lone > 0 || !A.slots.length) && <details open={lone > 0 || !A.slots.length}><summary>Yüklenen {list.length} dosya{lone > 0 ? ` (${lone} tanesi hiçbir kalemle eşleşmedi)` : ''}</summary>{files}</details>}</div>
         </div>);
       }

@@ -13,7 +13,7 @@ type V = string | number | boolean | null | string[] | Record<string, unknown>[]
 export default function ExtractEditor({ id, data }: { id: string; data: Record<string, V> }) {
   const [d, setD] = useState<Record<string, V>>(data);
   const scalars = Object.keys(d).filter(k => !['items', 'confidence', 'notes', '_duzeltildi'].includes(k) && !Array.isArray(d[k]) && (typeof d[k] !== 'object' || d[k] === null));
-  const lists = Object.keys(d).filter(k => Array.isArray(d[k]) && k !== 'items');
+  const lists = Object.keys(d).filter(k => Array.isArray(d[k]) && k !== 'items' && k !== 'labels');
   const items = Array.isArray(d.items) ? d.items as Record<string, unknown>[] : null;
   const setItem = (i: number, k: string, v: string) => setD({ ...d, items: items!.map((x, j) => j === i ? { ...x, [k]: ['qty', 'unit_price', 'amount', 'cartons', 'gross_weight_kg'].includes(k) ? (v === '' ? null : Number(v.replace(',', '.'))) : v } : x) });
   const val = (k: string, v: string) => { const old = d[k]; setD({ ...d, [k]: typeof old === 'boolean' ? v === 'true' : typeof old === 'number' ? (v === '' ? null : Number(v.replace(',', '.'))) : v === '' ? null : v }); };
@@ -25,6 +25,7 @@ export default function ExtractEditor({ id, data }: { id: string; data: Record<s
       {lists.map(k => <div key={k} className="full"><label>{k === 'models_covered' ? 'Kapsanan modeller (virgülle)' : k === 'standards' ? 'Standartlar (virgülle)' : k === 'directives' ? 'Direktifler (virgülle)' : k}</label>
         <input className="fi" value={(d[k] as string[]).join(', ')} onChange={e => setD({ ...d, [k]: e.target.value.split(',').map(x => x.trim()).filter(Boolean) })} /></div>)}
     </div>
+    {Array.isArray(d.labels) && d.labels.length > 1 && <p className="sml">Bu fotoğrafta {d.labels.length} etiket okundu: <b>{(d.labels as Record<string, unknown>[]).map(l => String(l.model ?? 'okunamadı')).join(', ')}</b></p>}
     {items && <><h2 style={{ marginTop: 18 }}>Kalemler</h2><div className="scroll"><table className="t"><thead><tr><th>Model</th><th>Açıklama</th><th>Adet</th><th>Birim fiyat</th><th>Tutar</th></tr></thead><tbody>
       {items.map((it, i) => <tr key={i}>{['model', 'description', 'qty', 'unit_price', 'amount'].map(k => <td key={k}><input className="fi" style={{ width: k === 'description' ? 220 : 120 }} value={it[k] == null ? '' : String(it[k])} onChange={e => setItem(i, k, e.target.value)} aria-label={k} /></td>)}</tr>)}
     </tbody></table></div></>}

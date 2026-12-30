@@ -2,11 +2,12 @@ import Link from 'next/link';
 import UploadButton from '@/components/UploadButton';
 import BelgeAc from '@/components/BelgeAc';
 import SilBtn from '@/components/SilBtn';
-import type { ModelSlots } from '@/lib/models';
+import EtiketEsle from './EtiketEsle';
+import { sameModel, type ModelSlots } from '@/lib/models';
 
 const AD = { urun: 'Ürün etiketi', koli: 'Koli etiketi' } as const, Z = ['urun', 'koli'] as const;
 /** Etiket fotoğrafları: önce ne istendiği, sonra yalnızca eksikler, en altta yüklenenler. */
-export default function Etiketler({ no, rows, names }: { no: string; rows: ModelSlots[]; names: Record<string, string> }) {
+export default function Etiketler({ no, rows, names, eski, icinde }: { icinde: Record<string, string[]>; eski: string[]; no: string; rows: ModelSlots[]; names: Record<string, string> }) {
   const eksik = Z.flatMap(z => rows.filter(r => !r.slots[z].docs.length && !r.slots[z].pending).map(r => ({ z, m: r.model })));
   const var_ = rows.filter(r => Z.some(z => r.slots[z].docs.length)), n = new Set(rows.flatMap(r => Z.flatMap(z => r.slots[z].docs.map(d => d.id)))).size;
   return (<div className="etk">
@@ -16,11 +17,18 @@ export default function Etiketler({ no, rows, names }: { no: string; rows: Model
       <div><svg viewBox="0 0 64 48" aria-hidden="true"><path d="M6 14h52v30H6zM6 14l8-10h36l8 10M32 4v10" fill="none" stroke="currentColor" strokeWidth="2" /><rect x="14" y="22" width="22" height="14" fill="var(--red)" /></svg>
         <div><b>Koli etiketi</b><span>Ürünün geldiği <b>karton kolinin</b> üzerindeki baskı. Model, adet ve ağırlık yazar.</span></div></div>
     </div>
+    <EtiketEsle ids={eksik.some(e => e.z === 'urun' || e.z === 'koli') ? eski : []} />
     {eksik.length ? <><h4>Sizden istenen {eksik.length} fotoğraf</h4>
       <p className="sml muted">Fabrikadan isteyin. Fotoğrafı ilgili satıra yükleyin veya “Toplu yükle” ile hepsini birden verin; sistem modeli okuyup yerine koyar.</p>
       <ul>{eksik.map(e => <li key={e.z + e.m}><span><b>{e.m}</b> {names[e.m] && <small>{names[e.m]}</small>} → <b>{e.z === 'urun' ? 'ürünün üzerindeki etiket' : 'kolinin üzerindeki etiket'}</b></span><UploadButton no={no} type="ET" model={e.m} kind={e.z} label="Fotoğraf yükle" /></li>)}</ul></> : <p className="sml"><span className="pill ok">Tamam</span> Bütün modellerin ürün ve koli etiketi yüklenmiş.</p>}
-    {var_.length > 0 && <details><summary><b>Yüklenen fotoğraflar ({n})</b> <span className="sml muted">Büyütmek için adına basın</span></summary>
-      {var_.map(r => <div key={r.model} className="etm"><b>{r.model}</b>{Z.map(z => r.slots[z].docs.map(d => <div key={z + d.id} className="mdoc"><span className="pill n">{AD[z]}</span>{d.mismatch ? <span className="pill r">Model tutmuyor</span> : d.status === 'hata' ? <span className="pill r">Okunamadı</span> : null}
-        <BelgeAc id={d.id} name={d.name} /><Link className="sml" href={`/belgeler/${d.id}`}>Okunan bilgiler</Link><SilBtn id={d.id} name={d.name} back={`/dosyalar/${no}`} others={rows.filter(q => q.model !== r.model && Z.some(y => q.slots[y].docs.some(x => x.id === d.id))).map(q => q.model)} /></div>))}</div>)}</details>}
+    {var_.length > 0 && <details open><summary><b>Eşleşen fotoğraflar</b> <span className="sml muted">{n} fotoğraf · büyütmek için adına basın</span></summary>
+      <div className="mslots" style={{ gridTemplateColumns: 'minmax(90px,.7fr) repeat(2,minmax(0,2fr))' }} role="table" aria-label="Modellere eşleşen etiket fotoğrafları">
+        <div role="row"><b role="columnheader">Model</b><b role="columnheader">Ürün etiketi</b><b role="columnheader">Koli etiketi</b></div>
+        {rows.map(r => <div role="row" key={r.model}><span role="cell"><strong>{r.model}</strong>{names[r.model] && <small>{names[r.model]}</small>}</span>
+          {Z.map(z => <span role="cell" data-head={AD[z]} key={z}>{!r.slots[z].docs.length ? <span className={'pill ' + (r.slots[z].pending ? 'w' : 'r')}>{r.slots[z].pending ? 'Okunuyor' : 'Eksik'}</span> : r.slots[z].docs.map(d => { const ic = icinde[d.id] ?? []; return (<div key={d.id} className="esf">
+            <div className="mdoc"><span className={'pill ' + (d.mismatch || d.status === 'hata' ? 'r' : 'ok')}>{d.mismatch ? 'Model tutmuyor' : d.status === 'hata' ? 'Okunamadı' : '✓'}</span><BelgeAc id={d.id} name={d.name} /></div>
+            {ic.length > 1 && <div className="sml">Bu fotoğrafta: {ic.map((m, k) => { const v = rows.find(q => sameModel(q.model, m)); return <span key={m}>{k ? ', ' : ''}{v ? <b>{v.model}</b> : <span className="muted">{m} (dosyada yok)</span>}</span>; })}</div>}
+            <div className="mdoc"><Link className="sml" href={`/belgeler/${d.id}`}>Okunan bilgiler</Link><SilBtn id={d.id} name={d.name} back={`/dosyalar/${no}`} others={rows.filter(q => q.model !== r.model && Z.some(y => q.slots[y].docs.some(x => x.id === d.id))).map(q => q.model)} /></div></div>); })}</span>)}</div>)}
+      </div></details>}
   </div>);
 }

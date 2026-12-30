@@ -29,6 +29,9 @@ export type ModelSlots = { model: string; slots: Record<Slot, SlotCell> };
 const isSlot = (d: Rec, s: Slot) => s === 'CE' || s === 'UB' ? d.doc_type === s : d.doc_type === 'ET' && (d.label_kind ?? (d.ai_data ? (d.ai_data.label_type === 'koli' ? 'koli' : 'urun') : null)) === s;
 /** Okunmuş belge bu modeli kapsıyor mu? */
 export const readCovers = (d: Rec, m: string) => d.ai_status === 'okundu' && !!d.ai_data && coversModel(d.doc_type === 'ET' ? d.ai_data.model : d.ai_data.models_covered, m);
+/** Bir fotoğrafta birden çok etiket olabilir (alet + akü + şarj aleti): ana etiketin dışında kalanlar. */
+export const extraLabels = (d: Rec): Rec[] => d.doc_type === 'ET' && d.ai_status === 'okundu' && Array.isArray(d.ai_data?.labels) ? (d.ai_data.labels as Rec[]).filter(l => l && bare(l.model) && !sameModel(l.model, d.ai_data.model)) : [];
+const extraCovers = (d: Rec, s: Slot, m: string) => (s === 'urun' || s === 'koli') && extraLabels(d).some(l => (l.label_type === 'koli' ? 'koli' : 'urun') === s && coversModel(l.model, m));
 export const assignedTo = (d: Rec, m: string) => (d.item_models ?? []).some((x: string) => sameModel(x, m));
 
 /** Sertifika gereken her kalem için hangi belge var? Belge, ya o kalem için yüklenmiştir ya da belgede o model yazıyordur. */
@@ -40,9 +43,9 @@ export function modelSlots(items: Rec[], docs: Rec[]): ModelSlots[] {
     if (i.needs_cert === false || !bare(i.model) || out.some(x => sameModel(x.model, i.model))) continue;
     const m = String(i.model);
     const cell = (s: Slot): SlotCell => {
-      const list = live.filter(d => isSlot(d, s) && !imzaBelirsiz(d) && (assignedTo(d, m) || readCovers(d, m)));
+      const list = live.filter(d => (isSlot(d, s) && !imzaBelirsiz(d) && (assignedTo(d, m) || readCovers(d, m))) || extraCovers(d, s, m));
       const wait = (d: Rec) => d.ai_status === 'bekliyor' || d.ai_status === 'okunuyor';
-      return { docs: list.map(d => ({ id: d.id, name: d.original_name, status: d.ai_status, mismatch: d.ai_status === 'okundu' && !readCovers(d, m) })),
+      return { docs: list.map(d => ({ id: d.id, name: d.original_name, status: d.ai_status, mismatch: d.ai_status === 'okundu' && !readCovers(d, m) && !extraCovers(d, s, m) })),
         pending: !list.length && live.some(d => wait(d) && !(d.item_models ?? []).length && (isSlot(d, s) || (d.doc_type === 'ET' && !d.label_kind && (s === 'urun' || s === 'koli')))) };
     };
     const opt = batteryOnly(i.gtip);

@@ -191,3 +191,5 @@ textarea.fi{min-height:80px;width:100%}
 .etk h4{margin:16px 0 2px;font-size:15px}.etk p{margin:0 0 6px}.etk ul{list-style:none;margin:0;padding:0}.etk li{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:9px 2px;border-top:1px solid var(--ln);flex-wrap:wrap}.etk small{color:var(--mu)}.etk summary{cursor:pointer;padding:12px 0 6px}.etk .etm{border-top:1px solid var(--ln);padding:8px 0}
 @media(max-width:640px){.etk .etk2{grid-template-columns:minmax(0,1fr)}}
 .rq .rn .etk b,.rq .rn .etk strong{color:var(--ink)}
+.rq .rn .etk .esle{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px;padding:10px 12px;border-radius:8px;background:var(--wb)}
+.etk .esf+.esf{border-top:1px dashed var(--ln);margin-top:6px;padding-top:6px}.rq .rn .etk .mslots [role=cell]{align-self:start}
