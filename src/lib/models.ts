@@ -49,7 +49,7 @@ export function modelSlots(items: Rec[], docs: Rec[]): ModelSlots[] {
         pending: !list.length && live.some(d => wait(d) && !(d.item_models ?? []).length && (isSlot(d, s) || (d.doc_type === 'ET' && !d.label_kind && (s === 'urun' || s === 'koli')))) };
     };
     const opt = batteryOnly(i.gtip);
-    out.push({ model: m, slots: { CE: { ...cell('CE'), opt }, UB: { ...cell('UB'), opt }, urun: cell('urun'), koli: cell('koli') } });
+    out.push({ model: m, slots: { CE: { ...cell('CE'), opt }, UB: { ...cell('UB'), opt }, urun: cell('urun'), koli: { ...cell('koli'), opt: /^850[67]/.test(String(i.gtip ?? '').replace(/\D/g, '')) } } });   // akü aletin kutusunda gelir, ayrı kolisi olmayabilir
   }
   return out;
 }
