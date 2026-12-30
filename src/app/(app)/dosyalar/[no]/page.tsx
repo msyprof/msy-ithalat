@@ -13,6 +13,7 @@ import ShipmentFields from '../ShipmentFields';
 import ItemsEditor from '../ItemsEditor';
 import DocCompareView from '@/components/DocCompare';
 import CostForm from './CostForm';
+import ModelSlots from './ModelSlots';
 import { customsPack } from '@/lib/customs-docs';
 import { trDate } from '@/lib/declaration';
 import { updateShipment, saveItems, changeStatus, updateCustoms } from '../actions';
@@ -26,7 +27,7 @@ const TABS = [['ozet', 'Özet'], ['kalemler', 'Ürün kalemleri'], ['belgeler', 
 const AI_PILL: Record<string, [string, string]> = { bekliyor: ['w', 'Okuma bekliyor'], okunuyor: ['w', 'Yapay zekâ okuyor'], okundu: ['ok', 'Okundu'], hata: ['r', 'Okunamadı'], desteklenmiyor: ['n', 'Arşivde'] };
 const size = (b: number) => b > 1048576 ? fmtNum(b / 1048576, 1) + ' MB' : fmtNum(b / 1024) + ' KB';
 
-export default async function Page({ params, searchParams }: { params: Promise<{ no: string }>; searchParams: Promise<{ sekme?: string; yeni?: string }> }) {
+export default async function Page({ params, searchParams }: { params: Promise<{ no: string }>; searchParams: Promise<{ sekme?: string; yeni?: string; urun?: string }> }) {
   const me = await requireUser('dosya');
   const { no } = await params; const sp = await searchParams;
   const d = await loadFile(no);
@@ -76,29 +77,35 @@ export default async function Page({ params, searchParams }: { params: Promise<{
     const done = DOC_TYPES.filter(t => t.required && have.has(t.code)).length, req = DOC_TYPES.filter(t => t.required).length;
     const row = (t: typeof DOC_TYPES[number]) => {
       const list = docs.filter(x => x.doc_type === t.code);
-      const ok = t.code === 'UB' ? have.has('UB') : list.length > 0;   // Uygunluk beyanı: her sertifikalı model kapsanmalı
+      const per = t.code === 'CE' || t.code === 'UB' || t.code === 'ET' ? t.code : null;   // bu türler kalem kalem istenir
+      const ok = have.has(t.code);
       const k = ok ? 'y' : t.stage <= f.status ? 'x' : t.stage === f.status + 1 ? 's' : 'l';
-      const partial = !ok && list.length > 0;
-      return (<div key={t.code} className={`rq ${k}`}><em>{ok ? '✓' : k === 'x' ? '!' : ''}</em>
-        <div className="rn"><b>{t.label}</b><span>{t.why}</span>
-          {t.code === 'UB' && (A.cov.length ? <div style={{ marginTop: 8 }}>{A.cov.map(c => <div key={c.model} className="sml" style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', padding: '3px 0' }}>
-              <span className={'pill ' + (c.doc ? 'ok' : c.pending ? 'w' : 'r')} style={{ minWidth: 22, textAlign: 'center' }}>{c.doc ? '✓' : c.pending ? '…' : '!'}</span><b>{c.model}</b>
-              {c.doc ? <>· <Link href={`/belgeler/${c.doc.id}`}>{c.doc.name}</Link> {cePill(c.doc.id)}</> : c.pending ? <span className="muted">beyan okunuyor…</span> : <span style={{ color: 'var(--rk)' }}>bu model için uygunluk beyanı yüklenmedi</span>}
-            </div>)}</div>
-            : <span className="sml muted" style={{ display: 'block', marginTop: 6 }}>Ürün kalemlerini girdiğinizde sistem sertifika gereken her model için ayrı uygunluk beyanı isteyecek.</span>)}
-          {list.map(x => <div key={x.id} className="sml" style={{ marginTop: 6, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+      const eksik = per && A.slots.length ? (per === 'ET' ? A.slots.reduce((n, r) => n + (['urun', 'koli'] as const).filter(z => !r.slots[z].docs.length && !r.slots[z].pending).length, 0) : A.slots.filter(r => !r.slots[per].docs.length && !r.slots[per].pending).length) : 0;
+      const files = list.map(x => <div key={x.id} className="sml" style={{ marginTop: 6, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
             <a href={`/belge/${x.id}`} target="_blank" rel="noopener">{x.original_name}</a><span className="muted">{size(Number(x.size_bytes))}</span>
             <span className={`pill ${AI_PILL[x.ai_status][0]}`}>{AI_PILL[x.ai_status][1]}</span>
             {x.ai_status !== 'desteklenmiyor' ? <Link href={`/belgeler/${x.id}`}>Okunan bilgiler</Link> : x.mime === 'application/vnd.ms-excel' ? <Link href={`/belgeler/${x.id}`}>Eski Excel biçimi — okunamadı</Link> : null}
             <ActionForm action={trashDoc} confirm="Belge çöp kutusuna taşınsın mı? (Geri alınabilir)"><input type="hidden" name="id" value={x.id} /><input type="hidden" name="back" value={`/dosyalar/${no}`} /><button className="btn sm">Sil</button></ActionForm>
-          </div>)}</div>
-        <div>{partial ? <UploadButton no={no} type={t.code} label="+ Beyan ekle" primary={k === 'x'} /> : list.length ? <UploadButton no={no} type={t.code} label="+ Ek sürüm" /> : k === 'x' ? <UploadButton no={no} type={t.code} primary /> : <UploadButton no={no} type={t.code} />}
-          {partial && <div className="sml" style={{ textAlign: 'right', marginTop: 4 }}><span className="pill r">Eksik model var</span></div>}
+          </div>);
+      if (per) {
+        const used = new Set(A.slots.flatMap(r => Object.values(r.slots).flatMap(c => c.docs.map(d => d.id))));
+        const lone = list.filter(x => !used.has(x.id) && x.ai_status !== 'bekliyor' && x.ai_status !== 'okunuyor').length;
+        return (<div key={t.code} className={`rq w ${k}`}><em>{ok ? '✓' : k === 'x' ? '!' : ''}</em>
+          <div className="rn"><div className="rt"><div><b>{t.label}</b><span>{t.why}</span></div>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>{eksik > 0 ? <span className={'pill ' + (k === 'x' ? 'r' : k === 's' ? 'w' : 'n')}>{eksik} belge eksik</span> : ok ? <span className="pill ok">Tamam</span> : !list.length ? <span className={'pill ' + (k === 'x' ? 'r' : 'n')}>Yüklenmedi</span> : null}
+              <UploadButton no={no} type={t.code} label="Toplu yükle" multiple /></div></div>
+            <ModelSlots no={no} late={k === 'x' || k === 's'} type={per} rows={A.slots} names={Object.fromEntries(items.map(i => [String(i.model), i.description ?? '']))} extra={per === 'UB' ? cePill : undefined} />
+            {list.length > 0 && <details open={lone > 0 || !A.slots.length}><summary>Yüklenen {list.length} dosya{lone > 0 ? ` (${lone} tanesi hiçbir kalemle eşleşmedi)` : ''}</summary>{files}</details>}</div>
+        </div>);
+      }
+      return (<div key={t.code} className={`rq ${k}`}><em>{ok ? '✓' : k === 'x' ? '!' : ''}</em>
+        <div className="rn"><b>{t.label}</b><span>{t.why}</span>{files}</div>
+        <div>{list.length ? <UploadButton no={no} type={t.code} label="+ Ek sürüm" /> : k === 'x' ? <UploadButton no={no} type={t.code} primary /> : <UploadButton no={no} type={t.code} />}
           {!list.length && <div className="sml" style={{ textAlign: 'right', marginTop: 4 }}><span className={'pill ' + (k === 'x' ? 'r' : k === 's' ? 'w' : 'n')}>{k === 'x' ? 'Eksik' : k === 's' ? 'Sıradaki aşamada gerekli' : 'İleride'}</span></div>}</div>
       </div>);
     };
     body = (<>
-      {sp.yeni && <div className="amsg o" style={{ maxWidth: 'none', marginBottom: 16 }}>Dosya oluşturuldu ve ödeme planı hazırlandı. İlk adım: Proforma Invoice’ı yükleyin.</div>}
+      {sp.yeni && <div className="amsg o" style={{ maxWidth: 'none', marginBottom: 16 }}>Dosya oluşturuldu ve ödeme planı hazırlandı. İlk adım: Proforma Invoice’ı yükleyin.{sp.urun ? <><br />{String(sp.urun).slice(0, 600)}</> : null}</div>}
       <div className="card"><h2 style={{ display: 'flex', justifyContent: 'space-between' }}>Yüklenmesi gereken belgeler <span className={'pill ' + (missing.length ? 'r' : 'ok')}>{done}/{req} yüklendi</span></h2>
         <div className="rbar"><i style={{ width: `${done / req * 100}%` }} /></div>
         <p className="sml muted" style={{ margin: '8px 0 0' }}>{missing.length ? <b style={{ color: 'var(--rk)' }}>{missing.length} belge şu anki aşama ({STATUS[f.status]}) için eksik. </b> : 'Şu anki aşama için zorunlu belgeler tamam. '}{nextMissing.length ? `“${STATUS[f.status + 1]}” aşaması için ${nextMissing.length} belge daha gerekecek.` : ''} Dosyalar tarayıcınızdan şifreli bağlantıyla yüklenir, depoda ayrıca şifrelenir. En fazla 25 MB; PDF, JPG, PNG, WEBP, XLSX/XLS, DOCX.</p>
@@ -133,10 +140,11 @@ export default async function Page({ params, searchParams }: { params: Promise<{
       <div className="g2">
         <div className="card"><h2>Uygunluk Beyanı · önceki onaylı beyanla karşılaştırma</h2>{A.docc.length ? A.docc.map((c, i) => <div key={c.docId} style={i ? { marginTop: 18, paddingTop: 14, borderTop: '1px solid var(--ln)' } : undefined}><DocCompareView c={c} /></div>) : <DocCompareView c={null} />}
           {A.cov.some(c => !c.doc && !c.pending) && <div className="msg w" style={{ marginTop: 12 }}>Uygunluk beyanı olmayan model(ler): <b>{A.cov.filter(c => !c.doc && !c.pending).map(c => c.model).join(', ')}</b>. <Link href={href('belgeler')}>Belgeler sekmesinden yükleyin.</Link></div>}</div>
-        <div className="card"><h2>Sertifika ve test raporları</h2>{!A.cert.length ? <p className="sml muted">CE sertifikası, uygunluk beyanı veya test raporu yüklenip okunduğunda burada kontrol edilir.</p> :
+        <div className="card"><h2>Sertifika ve test raporları</h2>{A.slots.some(r => !r.slots.CE.docs.length && !r.slots.CE.pending) && docs.some(d => d.doc_type === 'CE') && <div className="msg w" style={{ marginBottom: 10 }}>CE belgesi henüz yüklenmemiş kalem: <b>{A.slots.filter(r => !r.slots.CE.docs.length && !r.slots.CE.pending).map(r => r.model).join(', ')}</b>. <Link href={href('belgeler')}>Yükle</Link></div>}
+          {A.noTest.length > 0 && <p className="sml muted">Yüklenen test raporlarında geçmeyen kalem: {A.noTest.join(', ')}. Bu kalemlerin raporu ayrıysa onu da yükleyin.</p>}{!A.cert.length ? <p className="sml muted">CE sertifikası, uygunluk beyanı veya test raporu yüklenip okunduğunda burada kontrol edilir.</p> :
           <table className="t"><tbody>{A.cert.map((c, i) => <tr key={i}><td className="sml">{c.doc}<div className="muted">{c.name}</div></td><td><b>{c.label}</b><div className="sml">{c.note}</div></td><td><span className={'pill ' + (c.status === 'ok' ? 'ok' : c.status === 'bad' ? 'r' : 'w')}>{c.status === 'ok' ? 'Uygun' : c.status === 'bad' ? 'Sorunlu' : 'Kontrol et'}</span></td></tr>)}</tbody></table>}</div>
-        <div className="card"><h2>Etiket kontrolü</h2>{!A.label.length ? <p className="sml muted">Ürün veya koli etiketi fotoğrafı yüklenip okunduğunda burada kontrol edilir.</p> :
-          <table className="t"><tbody>{A.label.map((c, i) => <tr key={i}><td className="sml">{c.doc}</td><td><b>{c.label}</b><div className="sml">{c.note}</div></td><td><span className={'pill ' + (c.status === 'ok' ? 'ok' : c.status === 'bad' ? 'r' : 'w')}>{c.status === 'ok' ? '✓' : c.status === 'bad' ? 'Eksik' : 'Kontrol et'}</span></td></tr>)}</tbody></table>}</div>
+        <div className="card"><h2>Etiket kontrolü</h2>{docs.some(d => d.doc_type === 'ET') && (['urun', 'koli'] as const).map(z => { const m = A.slots.filter(r => !r.slots[z].docs.length && !r.slots[z].pending).map(r => r.model); return m.length ? <div key={z} className="msg w" style={{ marginBottom: 10 }}>{z === 'urun' ? 'Ürün' : 'Koli'} etiketi henüz yüklenmemiş kalem: <b>{m.join(', ')}</b>. <Link href={href('belgeler')}>Yükle</Link></div> : null; })}{!A.label.length ? <p className="sml muted">Ürün veya koli etiketi fotoğrafı yüklenip okunduğunda burada kontrol edilir.</p> :
+          <table className="t"><tbody>{A.label.map((c, i) => <tr key={i}><td className="sml">{c.doc}</td><td><b>{c.label}</b><div className="sml">{c.note}</div></td><td><span className={'pill ' + (c.status === 'ok' ? 'ok' : c.status === 'bad' ? 'r' : 'w')}>{c.status === 'ok' ? '✓' : c.status === 'bad' ? (c.label === 'Model' ? 'Sorunlu' : 'Eksik') : 'Kontrol et'}</span></td></tr>)}</tbody></table>}</div>
       </div>
       <p className="note">Yapay zekâ bir uyarı sistemidir; resmî uygunluk kararı yerine geçmez. Son kontrol sizde ve gümrük müşavirinizdedir.</p>
     </>);

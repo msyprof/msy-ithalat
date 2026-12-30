@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import { sql } from '@/lib/db';
 import { ctx, s, sn, sd, opt } from '@/lib/act';
+import { registerItems, autoText } from '@/lib/auto-products';
 import { nextFileNo, syncPlan, loadFile } from '@/lib/files';
 import { STATUS, CUSTOMS, missingFor, num } from '@/lib/domain';
 import type { AState } from '@/components/ActionForm';
@@ -26,8 +27,14 @@ function parseItems(raw: string): { items?: { model: string; description: string
   return { items: out };
 }
 
+/** Kalemleri ürün kaydına alır. Burada sorun çıkarsa dosyanın kaydı etkilenmez. */
+async function toProducts(c: Awaited<ReturnType<typeof ctx>>, no: string, supplierId: string, items: Parameters<typeof registerItems>[0]) {
+  try { const r = await registerItems(items, supplierId, c.me.id); if (items.length) await c.log('urun_otomatik', { dosya: no, eklenen: r.added, onayli: r.approved, onaylanmayan: r.skipped.map(x => x.model) }); return items.length ? ' ' + autoText(r) : ''; }
+  catch (e) { console.error('urun-otomatik', e); return ' Kalemler ürün kaydına alınamadı; yeniden kaydetmeyi deneyin.'; }
+}
+
 async function fileIdByNo(no: string) {
-  const [f] = await sql`select id, status, file_no from import_files where file_no = ${no}`;
+  const [f] = await sql`select id, status, file_no, supplier_id from import_files where file_no = ${no}`;
   if (!f) throw new Error('Dosya bulunamadı');
   return f;
 }
@@ -50,7 +57,8 @@ export async function createFile(_: AState, fd: FormData): Promise<AState> {
   await sql`insert into import_costs (file_id) values (${f.id})`;
   await syncPlan(f.id);
   await c.log('dosya_olusturuldu', { dosya: file_no });
-  redirect(`/dosyalar/${file_no}?sekme=belgeler&yeni=1`);
+  const u = await toProducts(c, file_no, supplier_id, p.items!);
+  redirect(`/dosyalar/${file_no}?sekme=belgeler&yeni=1&urun=${encodeURIComponent(u.trim().slice(0, 600))}`);
 }
 
 export async function updateShipment(_: AState, fd: FormData): Promise<AState> {
@@ -80,8 +88,9 @@ export async function saveItems(_: AState, fd: FormData): Promise<AState> {
   });
   await syncPlan(f.id);
   await c.log('kalem_guncellendi', { dosya: f.file_no, kalem: p.items!.length });
+  const u = await toProducts(c, f.file_no, f.supplier_id, p.items!);
   revalidatePath(`/dosyalar/${f.file_no}`);
-  return { ok: 'Kalemler kaydedildi. Ödenmemiş kapora/bakiye tutarları yeni toplama göre güncellendi.' };
+  return { ok: 'Kalemler kaydedildi. Ödenmemiş kapora/bakiye tutarları yeni toplama göre güncellendi.' + u };
 }
 
 export async function changeStatus(_: AState, fd: FormData): Promise<AState> {

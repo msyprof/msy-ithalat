@@ -31,7 +31,7 @@ export default async function Panel() {
     if (x.A.open.length) alerts.push({ r: true, t: `${no}: ${x.A.open.length} belge tutarsızlığı karar bekliyor`, s: x.A.open.slice(0, 2).map(c => c.label).join(' · '), href: base + 'kontrol' });
     for (const c of x.A.certBad) alerts.push({ r: true, t: `${no}: ${c.doc} · ${c.label}`, s: c.note, href: base + 'kontrol' });
     for (const c of x.A.declBad) alerts.push({ r: true, t: `${no}: Uygunluk beyanı · ${c.label}`, s: c.note, href: base + 'kontrol' });
-    for (const c of x.A.labelBad) alerts.push({ r: false, t: `${no}: ${c.doc} · ${c.label} eksik`, s: 'Etiket incelemesi', href: base + 'kontrol' });
+    for (const c of x.A.labelBad) alerts.push({ r: false, t: c.label === 'Model' ? `${no}: ${c.doc} · model eşleşmedi` : `${no}: ${c.doc} · ${c.label} eksik`, s: c.label === 'Model' ? c.note : 'Etiket incelemesi', href: base + 'kontrol' });
     for (const p of x.payments) { const d = daysUntil(p.due_date); if (!p.paid_at && d != null && d <= 10) alerts.push({ r: d <= 5, t: `${no}: ${p.kind === 'kapora' ? 'Kapora' : p.kind === 'bakiye' ? 'Bakiye' : 'Ödeme'} ${d < 0 ? `${-d} gün gecikti` : `${d} gün içinde`}`, s: `${x.f.short_name} · ${fmtUsd(p.amount)} · vade ${fmtDate(p.due_date)}`, href: base + 'odemeler' }); }
     if (x.f.status === 4 && x.f.eta && (daysUntil(x.f.eta) ?? 0) < -3) alerts.push({ r: false, t: `${no}: ${-(daysUntil(x.f.eta) ?? 0)} gündür limanda`, s: 'Ardiye süresine dikkat; belgeleri müşavire iletin.', href: base + 'gumruk' });
     { const cov = ceCoverage(x.items, x.docs); const rem = cov.length ? docReminder(x.f, todayIst(), cov.every(c => c.doc)) : null; const miss = cov.filter(c => !c.doc).map(c => c.model);

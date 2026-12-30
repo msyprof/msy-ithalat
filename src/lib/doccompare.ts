@@ -1,4 +1,5 @@
 import { dirKey } from './directives';
+import { modelParts, modelSlots } from './models';
 // Uygunluk Beyanı (Declaration of Conformity, belge türü UB): yeni beyanı, aynı tedarikçinin en son "onaylı referans" beyanıyla karşılaştırır.
 type AnyRec = Record<string, any>;
 export type DRow = { label: string; status: 'ok' | 'warn' | 'bad'; note: string };
@@ -69,8 +70,7 @@ export function compareDoC(ref: AnyRec, cur: AnyRec, fileModels: string[]): DRow
 
 export type DocCompare = { docId: string; name: string; approved: boolean; ref: { id: string; name: string; file_no: string; approved_at: string } | null; rows: DRow[] };
 
-const modelsOf = (d: AnyRec) => list(d?.models_covered).map(model);
-const covers = (covered: string[], m: string) => covered.some(c => c === m || (c.endsWith('*') && m.startsWith(c.slice(0, -1))));
+const modelsOf = (d: AnyRec) => list(d?.models_covered).flatMap(x => [x, ...modelParts(x)]).map(model);
 
 /** Bir uygunluk beyanı için en uygun onaylı referans: kendisi dışında, en çok ortak modeli olan (eşitlikte en yeni) onaylı beyan. */
 function refFor(ce: AnyRec, approved: AnyRec[]) {
@@ -114,19 +114,7 @@ export const prodDirMap = (rows: { model: string; required_directives: string[] 
 export const ceAgainstApproved = (docs: AnyRec[], approved: AnyRec[], fileModels: string[], prodDirs: Record<string, string[]> = {}): DocCompare | null => ceCompareAll(docs, approved, fileModels, prodDirs)[0] ?? null;
 
 export type CeCoverage = { model: string; doc: { id: string; name: string } | null; pending: boolean };
-/** Sertifika gerektiren her model için: bu dosyada o modeli kapsayan bir uygunluk beyanı var mı? */
+/** Sertifika gerektiren her model için: bu dosyada o modelin uygunluk beyanı var mı? */
 export function ceCoverage(items: AnyRec[], docs: AnyRec[]): CeCoverage[] {
-  const ce = docs.filter(d => d.doc_type === 'UB' && !d.deleted_at);
-  const read = ce.filter(d => d.ai_status === 'okundu' && d.ai_data);
-  const pending = ce.some(d => d.ai_status === 'bekliyor' || d.ai_status === 'okunuyor');
-  const seen = new Set<string>(); const out: CeCoverage[] = [];
-  for (const i of items) {
-    if (i.needs_cert === false) continue;
-    const m = model(i.model); if (!m || seen.has(m)) continue; seen.add(m);
-    const d = read.find(x => covers(modelsOf(x.ai_data), m));
-    out.push({ model: String(i.model), doc: d ? { id: d.id, name: d.original_name } : null, pending: !d && pending });
-  }
-  return out;
+  return modelSlots(items, docs).map(x => ({ model: x.model, doc: x.slots.UB.docs[0] ?? null, pending: x.slots.UB.pending }));
 }
-/** CE "yüklendi" sayılması için: kalemler girilmişse her sertifikalı model bir beyanla kapsanmalı (okunması süren beyan varken eksik sayılmaz). */
-export const ceComplete = (items: AnyRec[], docs: AnyRec[]) => { const c = ceCoverage(items, docs); return c.every(x => x.doc || x.pending); };

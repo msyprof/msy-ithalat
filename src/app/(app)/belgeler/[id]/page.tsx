@@ -5,7 +5,7 @@ import { sql } from '@/lib/db';
 import { PageHead } from '@/components/ui';
 import ActionForm from '@/components/ActionForm';
 import ExtractEditor from './ExtractEditor';
-import { rereadDoc, approveDoc, unapproveDoc, changeDocType } from '../actions';
+import { rereadDoc, approveDoc, unapproveDoc, changeDocType, setDocModels } from '../actions';
 import { ceAgainstApproved, prodDirMap } from '@/lib/doccompare';
 import DocCompareView from '@/components/DocCompare';
 import { docType, fmtNum, DOC_TYPES } from '@/lib/domain';
@@ -17,11 +17,12 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   if (!/^[0-9a-f-]{36}$/.test(id)) notFound();
   const [d] = await sql`select d.*, f.file_no from documents d join import_files f on f.id = d.file_id where d.id = ${id}`;
   if (!d) notFound();
+  const kalem = ['CE', 'UB', 'ET'].includes(d.doc_type) && !d.deleted_at ? (await sql`select distinct on (model) model, description from import_items where file_id = ${d.file_id} and needs_cert order by model`) : [];
   // Uygunluk beyanı: tedarikçinin (bu belge dışındaki) en son onaylı beyanıyla karşılaştırma
   let cmp = null;
   if (d.doc_type === 'UB' && d.ai_status === 'okundu' && d.ai_data) {
     const approved = await sql`select d2.id, d2.original_name, d2.ai_data, d2.approved_at, f2.file_no from documents d2 join import_files f2 on f2.id = d2.file_id
-      where f2.supplier_id = (select supplier_id from import_files where id = ${d.file_id}) and d2.doc_type = 'UB' and d2.approved_at is not null and d2.deleted_at is null and d2.ai_data is not null order by d2.approved_at desc limit 5`;
+      where f2.supplier_id = (select supplier_id from import_files where id = ${d.file_id}) and d2.doc_type = 'UB' and d2.approved_at is not null and d2.deleted_at is null and d2.ai_data is not null order by d2.approved_at desc limit 60`;
     const models = (await sql`select model from import_items where file_id = ${d.file_id} and needs_cert`).map(r => String(r.model));
     const pd = await sql`select model, required_directives from products where cardinality(required_directives) > 0`;
     cmp = ceAgainstApproved([d], approved as never, models, prodDirMap(pd as never));
@@ -51,6 +52,11 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
         <dt>Kaynak</dt><dd>{d.source === 'aktarim' ? `Eski kayıt aktarımı${d.source_path ? ' · ' + d.source_path : ''}` : 'Yükleme'}</dd>
         <dt>Parmak izi</dt><dd className="sml" style={{ overflowWrap: 'anywhere' }}>{d.sha256}</dd>
         <dt>Okuyan</dt><dd>{d.ai_model ?? '—'}{d.ai_confidence != null && ` · güven %${Math.round(Number(d.ai_confidence) * 100)}`}</dd></dl>
+        {kalem.length > 0 && <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid var(--ln)' }}><b className="sml">Bu belge hangi kalem için?</b>
+          <p className="sml muted" style={{ margin: '2px 0 8px' }}>Seçim yapmazsanız belgede okunan modele göre eşleşir.</p>
+          <ActionForm action={setDocModels} submit="Kaydet"><input type="hidden" name="id" value={d.id} />
+            {kalem.map(k => <label key={k.model} className="sml" style={{ display: 'flex', gap: 8, padding: '3px 0' }}><input type="checkbox" name="m" value={k.model} defaultChecked={(d.item_models as string[]).includes(k.model)} /><span><b>{k.model}</b> {k.description}</span></label>)}
+            {d.doc_type === 'ET' && <select className="fi" name="kind" defaultValue={d.label_kind ?? ''} aria-label="Etiket türü" style={{ marginTop: 8 }}><option value="">Etiket türü: okunana göre</option><option value="urun">Ürün etiketi</option><option value="koli">Koli etiketi</option></select>}</ActionForm></div>}
         {!d.deleted_at && <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid var(--ln)' }}><b className="sml">Belge türünü değiştir</b>
           <p className="sml muted" style={{ margin: '2px 0 8px' }}>Yanlış satıra yüklendiyse doğru türü seçin; belge yeni türe göre yeniden okunur.</p>
           <ActionForm action={changeDocType} confirm="Belge türü değiştirilip yeniden okunsun mu? Elle yapılan düzeltmeler ve onay işareti silinir.">

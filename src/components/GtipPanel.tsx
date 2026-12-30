@@ -7,27 +7,28 @@ import type { GtipCheck } from '@/lib/gtip';
 const dotted = (c: string | null | undefined) => { const d = String(c ?? '').replace(/\D/g, ''); return d.length === 12 ? d.replace(/^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})$/, '$1.$2.$3.$4.$5') : d; };
 const fitLabel = { yuksek: 'En uygun', orta: 'Olası', dusuk: 'Düşük olasılık' } as const;
 export const RESULT_PILL: Record<string, [string, string]> = {
-  uyumlu: ['ok', 'Uyumlu'], uyumsuz: ['r', 'Uyumsuz'], oneri: ['w', 'Öneri var'], eksik_bilgi: ['w', 'Bilgi eksik'], bulunamadi: ['r', 'Kod cetvelde yok'], onayli: ['ok', 'Onaylı'],
+  uyumlu: ['ok', 'Uyumlu'], uyumsuz: ['r', 'Uyumsuz'], oneri: ['w', 'Öneri var'], eksik_bilgi: ['w', 'Bilgi eksik'], bulunamadi: ['r', 'Kod cetvelde yok'], onayli: ['ok', 'Onaylı'], ayni: ['ok', 'Aynı üründen alındı'], bulundu: ['ok', 'Bulundu'], benzer: ['w', 'Benzer ürün var'], bekle: ['w', 'Aynı ürün kontrol ediliyor'],
 };
 
 /** Tek ürün için GTİP kontrol paneli. Onay verilmeden hiçbir kod kaydedilmez. */
-export default function GtipPanel({ model, name, brand: b0 = '', specs: s0 = '', userCode, auto, onResult, onApproved, free }: {
+export default function GtipPanel({ model, name, brand: b0 = '', specs: s0 = '', userCode, auto, onResult, onApproved, onError, free }: {
   model: string; name: string; brand?: string; specs?: string; userCode: string; auto?: boolean; free?: boolean;
-  onResult?: (c: GtipCheck) => void; onApproved?: (code: string) => void;
+  onError?: () => void; onResult?: (c: GtipCheck) => void; onApproved?: (code: string) => void;
 }) {
   const [brand, setBrand] = useState(b0); const [specs, setSpecs] = useState(s0);
   const [check, setCheck] = useState<GtipCheck | null>(null); const [err, setErr] = useState(''); const [ok, setOk] = useState('');
   const [own, setOwn] = useState(''); const [note, setNote] = useState(''); const [mode, setMode] = useState<'' | 'own' | 'keep'>('');
   const [pending, start] = useTransition(); const [sec, setSec] = useState(0);
   const ran = useRef(false);
-  const run = (code = userCode) => start(async () => {
+  const run = (code = userCode, fresh = false) => start(async () => {
     setErr(''); setOk('');
     setSec(0);
     let s: Awaited<ReturnType<typeof startGtipJob>>;
-    try { s = await startGtipJob({ model, name, brand, specs, userCode: code, saveSpecs: !free, free }); } catch { setErr('Bağlantı kesildi. Lütfen tekrar deneyin.'); return; }
-    if (s.error || !s.jobId) { setErr(s.error || 'İşlem başlatılamadı.'); return; }
+    try { s = await startGtipJob({ model, name, brand, specs, userCode: code, saveSpecs: !free, free, fresh }); } catch { setErr('Bağlantı kesildi. Lütfen tekrar deneyin.'); onError?.(); return; }
+    if (s.done) { setCheck(s.done); setMode(''); onResult?.(s.done); return; }
+    if (s.error || !s.jobId) { setErr(s.error || 'İşlem başlatılamadı.'); onError?.(); return; }
     const r = await waitJob<GtipCheck>(s.jobId, setSec);
-    if (r.error) setErr(r.error); else if (r.result) { setCheck(r.result); setMode(''); onResult?.(r.result); }
+    if (r.error) { setErr(r.error); onError?.(); } else if (r.result) { setCheck(r.result); setMode(''); onResult?.(r.result); }
   });
   useEffect(() => { if (auto && !ran.current && (free || model.trim()) && name.trim()) { ran.current = true; run(); } }); // eslint-disable-line react-hooks/exhaustive-deps
   const decide = (decision: 'onaylandi' | 'kendi_kodu', code: string) => start(async () => {
@@ -45,7 +46,7 @@ export default function GtipPanel({ model, name, brand: b0 = '', specs: s0 = '',
       <div className="full"><label htmlFor={`gs-${model}`}>Teknik özellikler</label><textarea id={`gs-${model}`} className="fi" rows={2} value={specs} onChange={e => setSpecs(e.target.value)} placeholder="ör. 52 cc benzinli iki zamanlı motor, 1,4 kW, sırt tipi, misina + bıçak" /></div>
     </div>
     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
-      <button type="button" className="btn k" disabled={pending} onClick={() => run()}>{pending ? `Kontrol ediliyor… ${sec ? sec + ' sn' : ''}` : c ? 'Yeniden kontrol et' : 'GTİP kontrol et'}</button>
+      <button type="button" className="btn k" disabled={pending} onClick={() => run(userCode, !!c)}>{pending ? `Kontrol ediliyor… ${sec ? sec + ' sn' : ''}` : c ? 'Yeniden kontrol et' : 'GTİP kontrol et'}</button>
       <span className="sml muted" style={{ alignSelf: 'center' }}>Yapay zekâya yalnızca ürün adı, marka, model ve teknik özellikler gider.</span>
     </div>
     {err && <div className="amsg e" role="alert">{err}</div>}

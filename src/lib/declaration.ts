@@ -3,10 +3,11 @@
 import { dirKey } from './directives';
 
 type AnyRec = Record<string, any>;
+import { coversModel } from './models';
 export const normModel = (m: unknown) => String(m ?? '').toUpperCase().replace(/[\s_]/g, '').replace(/^MSY-?(?=[0-9A-Z])/, '');
 const iso = (v: unknown): string | null => { const s = String(v ?? '').trim(); const m = s.match(/^(\d{4})-(\d{2})-(\d{2})/); if (m) return `${m[1]}-${m[2]}-${m[3]}`; const t = s.match(/^(\d{1,2})[./](\d{1,2})[./](\d{4})$/); return t ? `${t[3]}-${t[2].padStart(2, '0')}-${t[1].padStart(2, '0')}` : null; };
 export const trDate = (d: string | null | undefined) => d ? d.split('-').reverse().join('.') : '—';
-const covers = (list: unknown, m: string) => (Array.isArray(list) ? list : []).map(normModel).some((c: string) => c === normModel(m) || (c.endsWith('*') && normModel(m).startsWith(c.slice(0, -1))));
+const covers = coversModel;
 const uniq = <T,>(a: T[], key: (x: T) => string = x => String(x)) => { const s = new Set<string>(); return a.filter(x => { const k = key(x); if (!k || s.has(k)) return false; s.add(k); return true; }); };
 
 const DIR_NAMES: Record<string, [string, string]> = {

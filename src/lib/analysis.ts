@@ -4,6 +4,7 @@ import { ceCompareAll, ceCoverage } from './doccompare';
 import { compareFile, comparePayments, type Check } from './compare';
 import { checkCertificate, checkLabel, type CItem } from './compliance';
 import { todayIst } from './domain';
+import { modelSlots, coversModel } from './models';
 
 type AnyRec = Record<string, any>;
 export function latestByType(docs: AnyRec[]) {
@@ -20,16 +21,19 @@ export function analyze(f: AnyRec, items: AnyRec[], docs: AnyRec[], payments: An
   const models = [...new Set(items.filter(i => i.needs_cert !== false).map(i => String(i.model)))];
   const cert: (CItem & { docId: string; name: string })[] = [];
   for (const d of docs) if ((d.doc_type === 'CE' || d.doc_type === 'TR' || d.doc_type === 'UB') && d.ai_status === 'okundu' && d.ai_data)
-    for (const c of checkCertificate(d.ai_data, models, f.supplier_name ?? '', todayIst(), d.doc_type === 'UB' ? { skipModels: true, doc: 'Uygunluk Beyanı', skipDirs: models.some(m => (prodDirs[String(m).toUpperCase().replace(/[\s_]/g, '').replace(/^MSY-?(?=[0-9A-Z])/, '')] ?? []).length > 0) } : d.doc_type === 'CE' ? { doc: 'CE sertifikası' } : {})) cert.push({ ...c, docId: d.id, name: d.original_name });
+    for (const c of checkCertificate(d.ai_data, models, f.supplier_name ?? '', todayIst(), d.doc_type === 'UB' ? { skipModels: true, doc: 'Uygunluk Beyanı', skipDirs: models.some(m => (prodDirs[String(m).toUpperCase().replace(/[\s_]/g, '').replace(/^MSY-?(?=[0-9A-Z])/, '')] ?? []).length > 0) } : d.doc_type === 'CE' ? { doc: 'CE sertifikası', assigned: d.item_models ?? [] } : {})) cert.push({ ...c, docId: d.id, name: d.original_name });
   const docc = ceCompareAll(docs, approvedCe, models, prodDirs);
   // Uygunluk beyanı sorunları (zorunlu direktif eksik, onaylıya göre çıkarılan direktif/standart vb.) — panel ve sayaçlar için
   const declBad = docc.flatMap(c => c.rows.filter(r => r.status === 'bad').map(r => ({ doc: 'Uygunluk Beyanı', label: r.label, note: r.note, docId: c.docId, name: c.name })));
   const cov = ceCoverage(items, docs);
+  const slots = modelSlots(items, docs);
+  const tests = docs.filter(d => d.doc_type === 'TR' && d.ai_status === 'okundu' && d.ai_data);
+  const noTest = tests.length ? models.filter(m => !tests.some(d => coversModel(d.ai_data.models_covered, m))) : [];
   const label: (CItem & { docId: string; name: string })[] = [];
   for (const d of docs) if (d.doc_type === 'ET' && d.ai_status === 'okundu' && d.ai_data)
-    for (const c of checkLabel(d.ai_data, models, items)) label.push({ ...c, docId: d.id, name: d.original_name });
+    for (const c of checkLabel(d.ai_data, models, items, { kind: d.label_kind, assigned: d.item_models ?? [] })) label.push({ ...c, docId: d.id, name: d.original_name });
   const bad = checks.filter(c => c.status === 'bad');
   const open = bad.filter(c => !dec.has(c.key));
   const pendingAi = docs.filter(d => d.ai_status === 'bekliyor' || d.ai_status === 'okunuyor').length;
-  return { checks, dec, bad, open, cert, label, certBad: cert.filter(c => c.status === 'bad'), labelBad: label.filter(c => c.status === 'bad'), pendingAi, latest, docc, cov, declBad };
+  return { checks, dec, bad, open, cert, label, certBad: cert.filter(c => c.status === 'bad'), labelBad: label.filter(c => c.status === 'bad'), pendingAi, latest, docc, cov, slots, noTest, declBad };
 }

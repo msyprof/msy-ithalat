@@ -1,0 +1,23 @@
+import Link from 'next/link';
+import UploadButton from '@/components/UploadButton';
+import type { ModelSlots as MS, Slot } from '@/lib/models';
+
+const COLS: Record<string, { slot: Slot; head: string; kind?: 'urun' | 'koli' }[]> = {
+  CE: [{ slot: 'CE', head: 'CE belgesi' }], UB: [{ slot: 'UB', head: 'Uygunluk beyanı' }],
+  ET: [{ slot: 'urun', head: 'Ürün etiketi', kind: 'urun' }, { slot: 'koli', head: 'Koli etiketi', kind: 'koli' }],
+};
+/** Her ürün kalemi için ayrı belge satırı: yüklüyse adı, değilse o kaleme özel yükleme düğmesi. */
+export default function ModelSlots({ no, type, rows, names, extra, late }: { no: string; type: 'CE' | 'UB' | 'ET'; rows: MS[]; names: Record<string, string>; late?: boolean; extra?: (id: string) => React.ReactNode }) {
+  const cols = COLS[type];
+  if (!rows.length) return <span className="sml muted" style={{ display: 'block', marginTop: 6 }}>Ürün kalemlerini girdiğinizde sistem sertifika gereken her kalem için ayrı belge isteyecek.</span>;
+  return (<div className="mslots" style={{ gridTemplateColumns: `minmax(120px,1.1fr) repeat(${cols.length},minmax(0,2fr))` }} role="table" aria-label="Kalem bazında belgeler">
+    <div role="row"><b role="columnheader">Kalem</b>{cols.map(c => <b role="columnheader" key={c.slot}>{c.head}</b>)}</div>
+    {rows.map(r => <div role="row" key={r.model}><span role="cell"><strong>{r.model}</strong>{names[r.model] && <small>{names[r.model]}</small>}</span>
+      {cols.map(c => { const s = r.slots[c.slot]; return <span role="cell" data-head={c.head} key={c.slot}>
+        {s.docs.map(d => <span className="mdoc" key={d.id}><i className={'pill ' + (d.mismatch || d.status === 'hata' ? 'r' : d.status === 'okundu' || d.status === 'desteklenmiyor' ? 'ok' : 'w')}>{d.mismatch ? 'Model tutmuyor' : d.status === 'hata' ? 'Okunamadı' : d.status === 'okundu' || d.status === 'desteklenmiyor' ? '✓' : 'Okunuyor'}</i>
+          <Link href={`/belgeler/${d.id}`}>{d.name}</Link>{extra?.(d.id)}</span>)}
+        {!s.docs.length && (s.pending ? <span className="muted">Yüklenen belge okunuyor…</span> : <span className="mdoc"><i className={'pill ' + (late ? 'r' : 'n')}>{late ? 'Eksik' : 'Bekleniyor'}</i><UploadButton no={no} type={type} model={r.model} kind={c.kind} label="Yükle" /></span>)}
+        {s.docs.some(d => d.mismatch || d.status === 'hata') && <UploadButton no={no} type={type} model={r.model} kind={c.kind} label="Doğrusunu yükle" />}
+      </span>; })}</div>)}
+  </div>);
+}

@@ -1,16 +1,22 @@
 // Sertifika ve etiket kontrolü (Aşama 7). Yapay zekâ okur; kurallar burada.
+import { matchModels, coversModel, sameModel } from './models';
 type AnyRec = Record<string, any>;
 export type CItem = { doc: string; label: string; status: 'ok' | 'bad' | 'warn'; note: string };
-const normModel = (m: unknown) => String(m ?? '').toUpperCase().replace(/[\s_]/g, '').replace(/^MSY-?(?=[0-9A-Z])/, '');
 const words = (s: unknown) => new Set(String(s ?? '').toUpperCase().replace(/CO\.?|LTD\.?|LIMITED|COMPANY|CORP\.?|INC\.?|GROUP|TRADING|INDUSTRY|INDUSTRIAL|TECHNOLOGY|MANUFACTUR\w*|[,.()&]/g, ' ').split(/\s+/).filter(w => w.length >= 3));
 
-export function checkCertificate(cert: AnyRec, models: string[], supplierName: string, todayIso: string, opts: { skipModels?: boolean; doc?: string; skipDirs?: boolean } = {}): CItem[] {
+function modelRow(doc: string, written: string[], models: string[], assigned: string[]): CItem {
+  const label = 'Model', w = written.map(String).filter(Boolean), mine = models.filter(m => assigned.some(a => sameModel(a, m)));
+  const miss = mine.filter(m => !coversModel(w, m)), found = models.filter(m => coversModel(w, m));
+  if (!w.length) return { doc, label, status: 'warn', note: 'Belgede model adı okunamadı. Belgeyi açıp modeli gözle kontrol edin.' };
+  if (miss.length) return { doc, label, status: 'bad', note: `Bu belge ${miss.join(', ')} için yüklendi ama üzerinde bu model yazmıyor. Belgede yazan: ${w.join(', ')}. Yanlış belgeyse silip doğrusunu yükleyin; doğruysa üreticiden modeli yazan belge isteyin.` };
+  if (found.length) return { doc, label, status: 'ok', note: `Bu belge şu kalem için: ${found.join(', ')}` };
+  return { doc, label, status: 'bad', note: `Belgede yazan model (${w.join(', ')}) bu dosyadaki kalemlerin hiçbiri değil. Başka ürünün belgesi olabilir.` };
+}
+
+export function checkCertificate(cert: AnyRec, models: string[], supplierName: string, todayIso: string, opts: { skipModels?: boolean; doc?: string; skipDirs?: boolean; assigned?: string[] } = {}): CItem[] {
   const out: CItem[] = []; const doc = opts.doc ?? cert.cert_kind ?? 'Sertifika';
-  if (opts.skipModels) models = [];   // Uygunluk beyanı ürün bazında ayrıca kontrol edilir
-  const covered = (cert.models_covered ?? []).map(normModel);
-  const missing = models.filter(m => !covered.some((c: string) => c === normModel(m) || (c.endsWith('*') && normModel(m).startsWith(c.slice(0, -1)))));
-  if (!opts.skipModels) out.push(missing.length ? { doc, label: 'Model kapsamı', status: 'bad', note: `Belgede şu model(ler) yok: ${missing.join(', ')}. Belgede geçenler: ${(cert.models_covered ?? []).join(', ') || '—'}` }
-    : { doc, label: 'Model kapsamı', status: 'ok', note: 'Dosyadaki tüm modeller belgede geçiyor.' });
+  // Her belge yalnızca kendi kalemini kapsar; başka kalemlerin bu belgede geçmemesi sorun değildir. Belgesi olmayan kalemler ayrıca listelenir.
+  if (!opts.skipModels) out.push(modelRow(doc, cert.models_covered ?? [], models, opts.assigned ?? []));
   if (cert.manufacturer) {
     const a = words(cert.manufacturer), b = words(supplierName);
     const same = [...a].some(w => b.has(w));
@@ -31,18 +37,25 @@ export function checkCertificate(cert: AnyRec, models: string[], supplierName: s
   return out;
 }
 
-export function checkLabel(l: AnyRec, models: string[], items: AnyRec[] = []): CItem[] {
+export function checkLabel(l: AnyRec, models: string[], items: AnyRec[] = [], opts: { kind?: string | null; assigned?: string[] } = {}): CItem[] {
+  if (opts.kind) l = { ...l, label_type: opts.kind };
   // Hangi modelin etiketi olduğu her satırda görünsün: "Ürün etiketi · 8520"
   const lm = l.model ? String(l.model).trim() : '';
   const doc = (l.label_type === 'koli' ? 'Koli etiketi' : 'Ürün etiketi') + ' · ' + (lm || 'model okunamadı');
-  const hit = items.find(i => normModel(i.model) === normModel(lm));
+  const { found, unknown } = matchModels(lm, models);
+  const names = found.map(m => { const d = items.find(i => sameModel(i.model, m))?.description; return d ? `${m} (${d})` : m; });
+  const wrong = models.filter(m => (opts.assigned ?? []).some(a => sameModel(a, m)) && !found.includes(m));
   const detail = [l.brand && `Marka: ${l.brand}`, l.voltage && `Voltaj: ${l.voltage}`, l.power_or_speed && `Güç/devir: ${l.power_or_speed}`, l.made_in && `Menşe: ${l.made_in}`, l.qty_in_carton && `Kolide: ${l.qty_in_carton} adet`, l.gross_weight_kg && `Brüt: ${l.gross_weight_kg} kg`].filter(Boolean).join(' · ');
   const b = (k: string, lbl: string, warnOnly = false): CItem => ({ doc, label: lbl, status: l[k] ? 'ok' : warnOnly ? 'warn' : 'bad', note: l[k] ? 'Var' : 'Görünmüyor' });
   const out: CItem[] = [];
-  const okModel = !!lm && models.map(normModel).includes(normModel(lm));
-  out.push({ doc, label: 'Model', status: !lm ? 'bad' : okModel ? 'ok' : 'bad',
-    note: !lm ? 'Etikette model yazısı okunamadı. Model numarası etikette açıkça yazmalı.'
-      : (okModel ? `Etikette: ${lm}${hit?.description ? ` → dosyadaki kalem: ${hit.description}` : ''}` : `Etiketteki model (${lm}) dosyadaki modeller arasında yok. Dosyadakiler: ${models.join(', ') || '—'}`) + (detail ? ` · ${detail}` : '') });
+  const son = detail ? ` · ${detail}` : '';
+  const row = (status: CItem['status'], note: string) => out.push({ doc, label: 'Model', status, note: note + son });
+  if (!lm) row('bad', 'Etikette model numarası okunamadı. Model numarası etikette açıkça yazmalı.');
+  else if (wrong.length) row('bad', `Bu etiket ${wrong.join(', ')} için yüklendi ama etikette “${lm}” yazıyor. Yanlış fotoğrafsa silip doğrusunu yükleyin.`);
+  else if (found.length > 1 && !unknown.length) row('ok', `Set etiketi: ${names.join(' ve ')} aynı ${l.label_type === 'koli' ? 'kolide' : 'etikette'}. ${found.length === 2 ? 'İkisi' : 'Hepsi'} de dosyada var.`);
+  else if (found.length && !unknown.length) row('ok', `Bu etiket şu kalem için: ${names.join(', ')}`);
+  else if (found.length) row('warn', `Etikette “${lm}” yazıyor. ${found.join(', ')} dosyada var, ${unknown.join(', ')} dosyada yok. Dosyaya eklenmemiş bir ürün olabilir.`);
+  else row('bad', `Etikette “${lm}” yazıyor ama bu dosyada böyle bir kalem yok. Başka ürünün etiketi olabilir ya da kalemdeki model adı farklı yazılmıştır.`);
   out.push(b('ce_mark', 'CE işareti'));
   if (l.label_type !== 'koli') out.push(b('weee_mark', 'WEEE işareti (çöp kutusu)'));
   // Koli etiketinde ithalatçı, üretici ve parti/seri bilgisi aranmaz (yalnızca ürün etiketinde).

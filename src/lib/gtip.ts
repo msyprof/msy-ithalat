@@ -7,10 +7,11 @@
 import { sql } from './db';
 import { aiProvider, callClaude } from './ai';
 import { dotted } from './tariff-parse';
+import { descKey } from './models';
 
 export const digits = (c: unknown) => String(c ?? '').replace(/\D/g, '');
 export { dotted };
-export type GtipInput = { model: string; name: string; brand?: string; specs?: string; userCode?: string };
+export type GtipInput = { model: string; name: string; brand?: string; specs?: string; userCode?: string; fresh?: boolean };
 export type Alt = { code: string; desc: string; fit: 'yuksek' | 'orta' | 'dusuk'; reason: string };
 export type GtipCheck = {
   id: string; model: string; result: 'uyumlu' | 'uyumsuz' | 'oneri' | 'eksik_bilgi' | 'bulunamadi';
@@ -87,6 +88,8 @@ export async function checkGtip(input: GtipInput, userId: string): Promise<GtipC
   const free = input.model === 'SERBEST SORGU';
   const history = free ? [] : await historyFor(input.model);
 
+  if (!free && !input.fresh) { const o = await reuseCheck(input, v, user, userLine, history, userId); if (o) return o; }
+
   let ai: { result: string; best: string | null; alts: { code: string; fit: string; reason: string }[]; missing: string[]; reasoning: string; userOk?: boolean | null };
   let aiModelName = 'test-modu';
   let cands: Line[] = [];
@@ -152,6 +155,31 @@ JSON: {"insufficient": boolean, "missing": [string], "best_code": "XXXX.XX.XX.XX
   };
   const [ins] = await sql`insert into gtip_checks ${sql(row)} returning id, checked_at`;
   return toCheck({ ...row, id: ins.id, checked_at: ins.checked_at, alternatives: alts, missing: row.result === 'eksik_bilgi' ? ai.missing : [], history, decision: null, decision_code: null }, v.name, userLine?.full_desc ?? null, row.suggested_code ? valid.get(row.suggested_code)?.full_desc ?? userLine?.full_desc ?? null : null);
+}
+
+/** Önceki kontrol varsa onu döndürür, yoksa null (yapay zekâ işi başlatılmadan önce bakılır). */
+export async function previousCheck(i: GtipInput, userId: string) {
+  const v = await activeVersion(); if (!v || !i.model.trim() || i.model === 'SERBEST SORGU') return null;
+  const user = digits(i.userCode);
+  return reuseCheck(i, v, user, user ? await lineByCode(v.id, user) : null, await historyFor(i.model), userId);
+}
+
+/** Aynı ürün bu cetvelle daha önce sorulduysa yapay zekâya yeniden sorulmaz; sonuç eski kontrolden alınır. */
+async function reuseCheck(i: GtipInput, v: { id: number; name: string }, user: string, userLine: Line | null, history: GtipCheck['history'], userId: string): Promise<GtipCheck | null> {
+  const key = descKey(i.name, i.model), sp = descKey(i.specs); if (!key) return null;
+  const rows = await sql`select * from gtip_checks where version_id = ${v.id} and result in ('uyumlu','oneri','uyumsuz') and suggested_code is not null and model <> 'SERBEST SORGU' and coalesce(decision, '') <> 'kendi_kodu'
+    order by (decision = 'onaylandi') desc nulls last, checked_at desc limit 300`;
+  const c = rows.find(r => descKey(r.input?.name, r.model) === key && descKey(r.input?.specs) === sp && (!user || user === (r.decision_code ?? r.suggested_code) || user === r.user_code));
+  if (!c) return null;
+  const code = digits(c.decision_code ?? c.suggested_code), line = await lineByCode(v.id, code); if (!line) return null;
+  const result: GtipCheck['result'] = !user ? 'oneri' : user === code ? 'uyumlu' : userLine ? 'uyumsuz' : 'bulunamadi';
+  const alts = [...(c.alternatives as Alt[])].sort((a, b) => Number(b.code === code) - Number(a.code === code));
+  const [p] = await sql`select id from products where lower(model) = lower(${i.model})`;
+  const row = { model: i.model.trim().toUpperCase().slice(0, 80), product_id: p?.id ?? null, input: sql.json({ name: i.name, brand: i.brand ?? '', model: i.model, specs: i.specs ?? '' } as never), user_code: user || null, result, suggested_code: code,
+    alternatives: sql.json(alts as never), missing: sql.json([] as never), reasoning: `Aynı ürün daha önce kontrol edilmişti (${c.model}); sonuç oradan alındı, yapay zekâ kullanılmadı. ${String(c.reasoning ?? '').replace(/^Aynı ürün daha önce.*?kullanılmadı\. /, '')}`.slice(0, 2000),
+    history: sql.json(history as never), version_id: v.id, ai_model: 'önceki kontrol', checked_by: userId };
+  const [ins] = await sql`insert into gtip_checks ${sql(row)} returning id, checked_at`;
+  return toCheck({ ...row, id: ins.id, checked_at: ins.checked_at, alternatives: alts, missing: [], history, decision: null, decision_code: null }, v.name, userLine?.full_desc ?? null, line.full_desc);
 }
 
 function toCheck(r: Record<string, unknown>, version: string, userDesc: string | null, sugDesc: string | null): GtipCheck {

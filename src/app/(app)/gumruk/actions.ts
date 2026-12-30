@@ -1,7 +1,7 @@
 'use server';
 import { revalidatePath } from 'next/cache';
 import { ctx } from '@/lib/act';
-import { checkGtip, decideGtip, type GtipCheck } from '@/lib/gtip';
+import { checkGtip, decideGtip, previousCheck, type GtipCheck } from '@/lib/gtip';
 import { withAi } from '@/lib/ai';
 import { sql } from '@/lib/db';
 
@@ -107,12 +107,13 @@ export async function pollJob(id: string) {
   if (j.status === 'bekliyor' && Date.now() - new Date(j.created_at).getTime() > 60_000) return { status: 'hata', error: 'İş başlatılamadı. Tekrar deneyin.' };
   return { status: j.status as string, result: j.result, error: j.error as string | null };
 }
-export async function startGtipJob(i: { model: string; name: string; brand?: string; specs?: string; userCode?: string; saveSpecs?: boolean; free?: boolean }) {
+export async function startGtipJob(i: { model: string; name: string; brand?: string; specs?: string; userCode?: string; saveSpecs?: boolean; free?: boolean; fresh?: boolean }): Promise<{ jobId?: string; error?: string; done?: GtipCheck }> {
   const c = await ctx('urun');
   const clip = (x: unknown, n: number) => String(x ?? '').slice(0, n);
-  const inp = { model: clip(i.model, 80).trim() || (i.free ? 'SERBEST SORGU' : ''), name: clip(i.name, 300).trim(), brand: clip(i.brand, 80).trim(), specs: clip(i.specs, 1500).trim(), userCode: clip(i.userCode, 30) };
+  const inp = { fresh: !!i.fresh, model: clip(i.model, 80).trim() || (i.free ? 'SERBEST SORGU' : ''), name: clip(i.name, 300).trim(), brand: clip(i.brand, 80).trim(), specs: clip(i.specs, 1500).trim(), userCode: clip(i.userCode, 30) };
   if (!inp.model || !inp.name) return { error: 'GTİP kontrolü için model ve ürün adı gerekli.' };
   if (i.saveSpecs && !i.free && (inp.brand || inp.specs)) await sql`update products set brand = coalesce(nullif(${inp.brand}, ''), brand), specs = coalesce(nullif(${inp.specs}, ''), specs) where lower(model) = lower(${inp.model})`;
+  if (!i.free && !i.fresh) { const o = await previousCheck(inp, c.me.id).catch(() => null); if (o) return { done: o }; }
   await c.log('gtip_kontrol', { model: inp.model });
   return startJob('gtip', inp, c.me.id);
 }
