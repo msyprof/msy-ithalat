@@ -20,7 +20,7 @@ export const kaynak = (id: string, key: string) => `imza:${id}:${key}`.slice(0, 
 /** Bağlantıdan gelen, silinmemiş belgeler: grup anahtarı → belgeler. */
 export async function gelenler(id: string) {
   const rows = await sql`select id, original_name, source_path, uploaded_at, ai_status, ai_data from documents where source = 'imza_linki' and source_path like ${`imza:${id}:%`} and deleted_at is null order by uploaded_at`;
-  const m: Record<string, { id: string; name: string; at: Date; ai: string; date: string | null }[]> = {};
-  for (const r of rows) { const k = String(r.source_path).slice(`imza:${id}:`.length); (m[k] ??= []).push({ id: r.id, name: r.original_name, at: r.uploaded_at, ai: r.ai_status, date: r.ai_data?.issue_date ?? null }); }
+  const m: Record<string, { id: string; name: string; at: Date; ai: string; date: string | null; signed: boolean }[]> = {};
+  for (const r of rows) { const k = String(r.source_path).slice(`imza:${id}:`.length); (m[k] ??= []).push({ id: r.id, name: r.original_name, at: r.uploaded_at, ai: r.ai_status, date: r.ai_data?.issue_date ?? null, signed: r.ai_data?.signed === true }); }
   return m;
 }

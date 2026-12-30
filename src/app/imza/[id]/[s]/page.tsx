@@ -2,6 +2,7 @@ import { gelenler, openIstek } from '@/lib/imza';
 import { sql } from '@/lib/db';
 import { audit } from '@/lib/audit';
 import { clientInfo } from '@/lib/request';
+import { gecerliMod } from '@/lib/imza-hazirla';
 import { lines } from '@/lib/beyan-alan';
 import Yukle from './Yukle';
 import Ac from './Ac';
@@ -11,7 +12,7 @@ export const metadata = { title: 'EU Declaration of Conformity – MSY Professio
 export default async function Page({ params }: { params: Promise<{ id: string; s: string }> }) {
   const p = await params, i = await openIstek(p.id, p.s);
   if (!i) return (<main className="imz" lang="en"><header><b>MSY Professional</b></header><section className="card"><h1>This link is not valid</h1><p>It has expired or was cancelled. Please ask MSY for a new link.</p><p lang="zh">链接已过期或已取消，请联系MSY获取新链接。</p></section></main>);
-  const got = await gelenler(i.id), yeni = i.mode === 'yeni', base = `/imza/${p.id}/${p.s}`;
+  const got = await gelenler(i.id), yeni = (await gecerliMod(i)) === 'yeni', base = `/imza/${p.id}/${p.s}`;
   const done = i.gruplar.filter(g => got[g.key]?.length).length;
   async function acildi() { 'use server';
     const j = await openIstek(p.id, p.s); if (!j) return;

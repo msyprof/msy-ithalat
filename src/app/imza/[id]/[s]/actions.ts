@@ -8,8 +8,7 @@ import { processDocument } from '@/lib/docs';
 import { seal, unseal } from '@/lib/upload-token';
 import { kaynak, MAX_ADET, MAX_IMZA, openIstek } from '@/lib/imza';
 import { uploadUrl, getRaw, delRaw, putEncrypted, sniff } from '@/lib/storage';
-import { loadFile } from '@/lib/files';
-import { customsPack } from '@/lib/customs-docs';
+import { sonGun } from '@/lib/imza-hazirla';
 
 type Tok = { tmp: string; istek: string; key: string; name: string; sha: string; exp: number };
 const BAD = 'This link is no longer valid. / 链接已失效。';
@@ -48,8 +47,8 @@ export async function imzaOku(id: string, s: string, doc: string) {
   if (!d) return { notes: [] };
   const r = await processDocument(doc); if (r.error || r.skipped) return { notes: [] };
   const [x] = await sql`select ai_data from documents where id = ${doc}`; const a = x?.ai_data ?? {}, notes: string[] = [];
-  const L = await loadFile(i.file_no); const P = L && await customsPack(L.f, L.items, L.docs, L.approvedCe, L.prodDirs);
-  const hi = P?.drafts[0]?.window.hi ?? null;
+  const hi = await sonGun(i.file_no);
+  if (a.signed !== true) notes.push('We could not see a signature or company stamp. Please sign, stamp and upload again. / 未发现签字或公章，请签字盖章后重新上传。');
   if (!a.issue_date) notes.push('We could not read the date of issue. / 无法识别签署日期。');
   else if (hi && String(a.issue_date) > hi) notes.push('The date is later than the invoice or shipment date. Please contact MSY; do not change the date. / 日期晚于发票或装船日期。请联系MSY，请勿更改日期。');
   if (!a.signatory) notes.push('We could not read the name of the person who signed. / 无法识别签署人姓名。');

@@ -154,7 +154,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
   }
 
   if (tab === 'odemeler') {
-    const dekonts = docs.filter(x => x.doc_type === 'KD' || x.doc_type === 'BD' || x.doc_type === 'EK');
+    const dekonts = docs.filter(x => x.doc_type === 'KD' || x.doc_type === 'BD' || (x.doc_type === 'EK' && x.source !== 'taslak'));
     const canPay = can(me.role, 'odeme');
     const pform = (p?: Record<string, any>) => (<ActionForm action={savePayment} submit={p ? 'Kaydet' : 'Ödeme ekle'}>
       <input type="hidden" name="no" value={no} /><input type="hidden" name="id" value={p?.id ?? ''} />

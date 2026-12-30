@@ -8,7 +8,7 @@ export async function sha256Hex(buf: ArrayBuffer) {
   return [...new Uint8Array(h)].map(b => b.toString(16).padStart(2, '0')).join('');
 }
 /** Dosyayı tarayıcıdan doğrudan depoya yükler, sunucu doğrular, ardından yapay zekâ okumasını başlatır. */
-export async function uploadOne(no: string, type: string, file: File, onStep?: (t: string) => void, source?: 'aktarim', sourcePath?: string, hedef?: { models?: string[]; kind?: 'urun' | 'koli' }) {
+export async function uploadOne(no: string, type: string, file: File, onStep?: (t: string) => void, source?: 'aktarim' | 'taslak', sourcePath?: string, hedef?: { models?: string[]; kind?: 'urun' | 'koli' }) {
   onStep?.('Parmak izi hesaplanıyor…');
   const buf = await file.arrayBuffer();
   const sha = await sha256Hex(buf);
@@ -29,7 +29,7 @@ export async function uploadOne(no: string, type: string, file: File, onStep?: (
   return r;
 }
 
-export default function UploadButton({ no, type, label = 'Yükle', primary, model, kind, multiple }: { no: string; type: string; label?: string; primary?: boolean; model?: string; kind?: 'urun' | 'koli'; multiple?: boolean }) {
+export default function UploadButton({ no, type, label = 'Yükle', primary, model, models, taslak, aria, kind, multiple }: { no: string; type: string; label?: string; primary?: boolean; model?: string; models?: string[]; taslak?: boolean; aria?: string; kind?: 'urun' | 'koli'; multiple?: boolean }) {
   const ref = useRef<HTMLInputElement>(null);
   const [step, setStep] = useState(''); const [err, setErr] = useState('');
   const router = useRouter();
@@ -39,12 +39,12 @@ export default function UploadButton({ no, type, label = 'Yükle', primary, mode
       setErr(''); const bad: string[] = [];
       for (const [k, file] of files.entries()) {
         const on = files.length > 1 ? `${k + 1}/${files.length} · ` : '';
-        try { await uploadOne(no, type, file, t => setStep(on + t), undefined, undefined, { models: model ? [model] : undefined, kind }); }
+        try { await uploadOne(no, type, file, t => setStep(on + t), taslak ? 'taslak' : undefined, undefined, { models: models ?? (model ? [model] : undefined), kind }); }
         catch (x) { bad.push((files.length > 1 ? file.name + ': ' : '') + (x as Error).message); }
       }
       setStep(''); setErr(bad.join(' · ')); router.refresh();
     }} />
-    <button type="button" className={'btn sm' + (primary ? ' p' : '')} disabled={!!step} aria-label={model ? `${model}: ${kind === 'koli' ? 'koli etiketi' : kind === 'urun' ? 'ürün etiketi' : type === 'CE' ? 'CE belgesi' : 'uygunluk beyanı'} yükle` : undefined} onClick={() => ref.current?.click()}>{step || label}</button>
+    <button type="button" className={'btn sm' + (primary ? ' p' : '')} disabled={!!step} aria-label={aria ?? (model ? `${model}: ${kind === 'koli' ? 'koli etiketi' : kind === 'urun' ? 'ürün etiketi' : type === 'CE' ? 'CE belgesi' : 'uygunluk beyanı'} yükle` : undefined)} onClick={() => ref.current?.click()}>{step || label}</button>
     {err && <span className="sml" style={{ color: 'var(--rk)' }}>{err}</span>}
   </span>);
 }

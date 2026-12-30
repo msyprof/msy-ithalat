@@ -40,7 +40,7 @@ export type Evidence = { dir: string; name: string; status: 'ok' | 'kismi' | 'yo
 export type SignedCheck = { id: string; name: string; models: string[]; issue: string | null; notes: string[] };
 
 /** Bir ürün grubu (aynı tür ürünün bütün modelleri) için beyan taslağının verileri. */
-export function buildDraft(f: AnyRec, group: AnyRec[], products: AnyRec[], docs: AnyRec[], approvedUb: AnyRec[], prodDirs: string[], ai: { regulations?: string[]; standards?: { code: string }[] } | null, today: string) {
+export function buildDraft(f: AnyRec, group: AnyRec[], products: AnyRec[], docs: AnyRec[], approvedUb: AnyRec[], prodDirs: string[], ai: { regulations?: string[]; standards?: { code: string }[] } | null, today: string, bilinen: AnyRec[] = []) {
   const models = group.map(i => String(i.model)), descs = [...new Set(group.map(i => String(i.description ?? '').trim()).filter(Boolean))];
   const any = (d: AnyRec) => models.some(m => covers(d.ai_data?.models_covered, m) || (d.item_models ?? []).some((x: string) => covers([x], m)));
   const of = (t: string) => docs.filter(d => d.doc_type === t && d.ai_data);
@@ -54,13 +54,18 @@ export function buildDraft(f: AnyRec, group: AnyRec[], products: AnyRec[], docs:
   const ceD = ce.map(d => d.ai_data), trD = tr.map(d => d.ai_data);
 
   // Üretici: belgedeki ad; aynı firmanın dosyadaki başka beyanı varsa tam unvan, adres ve imza yetkilisi oradan
-  const allUb = [...approvedUb, ...of('UB')].map(d => d.ai_data).filter(Boolean);
+  // Dosyada yoksa aynı fabrikanın önceki belgeleri, kaydettiğiniz taslaklar, sertifika ve faturadaki adres kullanılır (yalnızca unvan aynıysa)
+  const allUb = [...[...approvedUb, ...of('UB')].map(d => d.ai_data).filter(Boolean), ...bilinen];
   const sameCo = (a: unknown, b: unknown) => { const x = companyKey(a), y = companyKey(b); return !!x && x === y; };
   const sib0 = allUb.find(u => sameCo(u.manufacturer, f.supplier_name));
   const makerName = ref?.manufacturer || ceD.find(c => c.manufacturer)?.manufacturer || ceD.find(c => c.holder)?.holder || sib0?.manufacturer || trD.find(c => c.manufacturer)?.manufacturer || f.supplier_name || '';
   const sib = allUb.filter(u => sameCo(u.manufacturer, makerName));
   const manufacturer = sib.map(u => String(u.manufacturer)).sort((a, b) => b.length - a.length)[0] ?? makerName;
   const address = ref?.manufacturer_address || sib.find(u => u.manufacturer_address)?.manufacturer_address || '';
+  const adr = address || ceD.concat(trD).find(c => c.manufacturer_address && sameCo(c.manufacturer, makerName))?.manufacturer_address || '';
+  const city = String(adr).match(/([A-Z][a-z]+)\s+City\b/i)?.[1], cn = /china|p\.?\s*r\.?\s*c/i.test(String(adr));
+  const place = ref?.place_of_issue || sib.find(u => u.place_of_issue)?.place_of_issue || (city ? city[0].toUpperCase() + city.slice(1).toLowerCase() + (cn ? ', China' : '') : '');
+  const techFile = ref?.tech_file_person || sib.find(u => u.tech_file_person)?.tech_file_person || '';
   const sg0 = String(ref?.signatory || sib.find(u => u.signatory)?.signatory || ''), sign = sib.map(u => String(u.signatory ?? '')).filter(x => sg0 && companyKey(x).startsWith(companyKey(sg0))).sort((a, b) => b.length - a.length)[0] ?? sg0, sm = sign.match(/^(.*?)\s*[(,–-]\s*([^()]+?)\)?$/);
 
   // Mevzuat: ürün türünün zorunluları + ürün kartında seçilenler ve belgelerdekiler; bu ürüne ait olmayanlar çıkarılır
@@ -115,7 +120,7 @@ export function buildDraft(f: AnyRec, group: AnyRec[], products: AnyRec[], docs:
   return {
     key: models.join('+').slice(0, 100), models, model: models.join(', '), typeKey: type?.key ?? null, kind: type?.kind ?? null,
     brand: String(products.find(p => p.brand)?.brand ?? ref?.brand ?? ceD.find(c => c.brand)?.brand ?? sib.find(u => u.brand)?.brand ?? ''),
-    productName: name, manufacturer: String(manufacturer), address: String(address),
+    productName: name, manufacturer: String(manufacturer), address: String(adr), place: String(place), techFile: String(techFile),
     directives: dirs, lines: dirLines(dirs), standards, droppedDirs, droppedStds, partStd, basis, suggested, evidence, signedDocs, needsTechFile: dirs.some(d => dirKey(d) === '2006/42'),
     moduleA: type?.kind === 'machine' && type.key !== 'chainsaw' && dirs.some(d => dirKey(d) === '2023/1230'), notified: type?.key === 'chainsaw',
     signName: sm ? sm[1].trim() : sign, signTitle: sm ? sm[2].split(/\s*[,;]\s*/).filter(x => x && !sameCo(x, manufacturer) && !companyKey(manufacturer).startsWith(companyKey(x) || '#') && !/^(co|ltd|inc)\.?/i.test(x)).join(', ') : '', dates,

@@ -1,5 +1,5 @@
 import 'server-only';
-// Declaration PDF'i: her ürün grubu ayrı A4 sayfadan başlar. İmza tarihi bilerek boş bırakılır; imzalayan, imzaladığı günü elle yazar.
+// Declaration PDF'i: her ürün grubu ayrı A4 sayfadan başlar. İmza tarihi boş bırakılır; imzalayan, imzaladığı günü yazar.
 import { PDFDocument, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
 import { REGULAR, BOLD, ITALIC } from './fonts/liberation';
@@ -7,6 +7,7 @@ import { dirName } from './declaration';
 import { importerLine, lines, type Fields, type Importer } from './beyan-alan';
 
 export type PdfDoc = { fields: Fields; importer: Importer; moduleA: boolean; needsTechFile: boolean };
+export const bugunCin = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Shanghai' });
 const W = 595.28, H = 841.89, M = 52, K = rgb(0, 0, 0), G = rgb(.3, .3, .3);
 export async function declarationPdf(docs: PdfDoc[], title: string): Promise<Buffer> {
   const pdf = await PDFDocument.create(); pdf.registerFontkit(fontkit); pdf.setTitle(title); pdf.setCreator('MSY');

@@ -36,7 +36,7 @@ export async function prepareUpload(no: string, type: string, name: string, size
   return { url: await uploadUrl(tmp), token: Buffer.from(payload).toString('base64url') + '.' + sign(payload) };
 }
 
-export async function finalizeUpload(token: string, source: 'yukleme' | 'aktarim' = 'yukleme', sourcePath?: string) {
+export async function finalizeUpload(token: string, source: 'yukleme' | 'aktarim' | 'taslak' = 'yukleme', sourcePath?: string) {
   const c = await ctx('belge');
   const [b64, sig] = String(token).split('.');
   const payload = Buffer.from(b64 || '', 'base64url').toString();
@@ -52,6 +52,7 @@ export async function finalizeUpload(token: string, source: 'yukleme' | 'aktarim
   if (sha !== p.sha256) return { error: 'Dosya yükleme sırasında bozuldu (parmak izi uyuşmadı). Tekrar deneyin.' };
   const kind = sniff(buf, p.name);
   if (!kind) return { error: 'Desteklenmeyen dosya türü. PDF, JPG, PNG, WEBP, XLSX/XLS veya DOCX yükleyin.' };
+  if (!['yukleme', 'aktarim', 'taslak'].includes(source) || (source === 'taslak' && p.type !== 'EK')) return { error: 'Yükleme kaynağı geçersiz.' };
   const id = randomUUID(), key = `belge/${p.fileId}/${id}`;
   await putEncrypted(key, buf);
   const ai = aiSupportsType(p.type) && aiSupportsMime(kind.mime) ? 'bekliyor' : 'desteklenmiyor';

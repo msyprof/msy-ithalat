@@ -32,8 +32,8 @@ export const readCovers = (d: Rec, m: string) => d.ai_status === 'okundu' && !!d
 export const assignedTo = (d: Rec, m: string) => (d.item_models ?? []).some((x: string) => sameModel(x, m));
 
 /** Sertifika gereken her kalem için hangi belge var? Belge, ya o kalem için yüklenmiştir ya da belgede o model yazıyordur. */
-/** Fabrika linkinden gelen belge, imza tarihi okunana veya siz onaylayana kadar imzalı sayılmaz (boş taslak geri yüklenmiş olabilir). */
-export const imzaBelirsiz = (d: Rec) => d.source === 'imza_linki' && !d.approved_at && !d.ai_data?.issue_date;
+/** İmzası görünmeyen declaration imzalı sayılmaz. Fabrika linkinden gelende tarih de okunmuş olmalı. Siz onaylarsanız kabul edilir. */
+export const imzaBelirsiz = (d: Rec) => d.doc_type === 'UB' && !d.approved_at && (d.ai_data?.signed === false || (d.source === 'imza_linki' && (!d.ai_data?.issue_date || d.ai_data?.signed !== true)));
 export function modelSlots(items: Rec[], docs: Rec[]): ModelSlots[] {
   const live = docs.filter(d => !d.deleted_at); const out: ModelSlots[] = [];
   for (const i of items) {

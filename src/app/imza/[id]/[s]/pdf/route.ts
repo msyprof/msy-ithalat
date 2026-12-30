@@ -1,7 +1,8 @@
 import { openIstek } from '@/lib/imza';
+import { gecerliMod } from '@/lib/imza-hazirla';
 import { declarationPdf } from '@/lib/beyan-pdf';
 export async function GET(req: Request, { params }: { params: Promise<{ id: string; s: string }> }) {
-  const p = await params, i = await openIstek(p.id, p.s); if (!i || i.mode !== 'yeni') return new Response('Not available', { status: 404 });
+  const p = await params, i = await openIstek(p.id, p.s); if (!i || (await gecerliMod(i)) !== 'yeni') return new Response('Not available', { status: 404 });
   const n = new URL(req.url).searchParams.get('n'), g = n == null ? i.gruplar : i.gruplar.filter((_, k) => String(k) === n);
   if (!g.length) return new Response('Not available', { status: 404 });
   const pdf = await declarationPdf(g, 'EU Declaration of Conformity');

@@ -44,11 +44,19 @@ export async function customsPack(f: AnyRec, items: AnyRec[], docs: AnyRec[], ap
   // Aynı tür ürünün bütün modelleri tek beyanda toplanır (ör. Cordless Drill: 7116, 7113, 7118)
   const groups = new Map<string, AnyRec[]>();
   for (const c of cov) { const it = items.find(i => String(i.model) === c.model)!; const p = products.find(x => String(x.model).toUpperCase() === c.model.toUpperCase()); const k = groupKey(it.description || p?.description, c.model, it.gtip ?? p?.gtip); groups.set(k, [...(groups.get(k) ?? []), it]); }
+  // Aynı tedarikçinin bütün dosyalarındaki imzalı declaration'lar, kayıtlı taslaklar ve faturalar: adres, imza yetkilisi, yer
+  const known = f.supplier_id ? await sql`select d.doc_type as t, d.ai_data as a from documents d join import_files x on x.id = d.file_id where x.supplier_id = ${f.supplier_id} and d.deleted_at is null and d.ai_data is not null and d.doc_type in ('UB', 'PI', 'CI') order by (d.doc_type = 'UB') desc, d.uploaded_at desc limit 80` : [];
+  const savedD = f.supplier_id ? await sql`select g.fields as a from doc_drafts g join import_files x on x.id = g.file_id where x.supplier_id = ${f.supplier_id} order by g.updated_at desc limit 40` : [];
+  const bilinen: AnyRec[] = [
+    ...savedD.map(r => r.a).filter(a => a?.manufacturer).map(a => ({ manufacturer: a.manufacturer, manufacturer_address: a.address, signatory: a.signName ? a.signName + (a.signTitle ? ` (${a.signTitle})` : '') : null, brand: a.brand, place_of_issue: a.place, tech_file_person: a.techFile })),
+    ...known.map(r => r.t === 'UB' ? r.a : { manufacturer: r.a.seller, manufacturer_address: r.a.seller_address }),
+  ];
+  const importerHint = String(known.find(r => r.t !== 'UB' && r.a.buyer_address && /msy/i.test(String(r.a.buyer)))?.a.buyer_address ?? '');
   const drafts = [...groups.values()].map(g => {
     const ps = g.map(i => products.find(x => String(x.model).toUpperCase() === String(i.model).toUpperCase())).filter(Boolean) as AnyRec[];
     const pd = [...new Set(g.flatMap(i => prodDirs[normModel(i.model)] ?? []).concat(ps.flatMap(p => p.required_directives ?? [])))];
     const ai = g.map(i => obl[String(i.gtip ?? '').replace(/\D/g, '')]).find(Boolean) ?? ps.map(p => obl[String(p.gtip ?? '').replace(/\D/g, '')]).find(Boolean) ?? null;
-    const dr = buildDraft(f, g, ps, live, approvedUb, pd, ai, today);
+    const dr = buildDraft(f, g, ps, live, approvedUb, pd, ai, today, bilinen);
     const optional = cov.filter(c => dr.models.includes(c.model)).every(c => c.opt);
     const unsigned = cov.filter(c => dr.models.includes(c.model) && !c.doc && !c.opt).map(c => c.model);
     return { model: dr.model, unsigned, optional, draft: dr, window: dateWindow(dr.dates) };
@@ -97,6 +105,6 @@ export async function customsPack(f: AnyRec, items: AnyRec[], docs: AnyRec[], ap
     { no: 10, title: 'İthalattan sonra: GEKAP beyanı', why: 'Elektrikli alet, akü ve ambalaj ithal eden firma Geri Kazanım Katılım Payı beyannamesi verir ve öder. Mali müşavirinize ithalat miktarlarını (kg) iletin.', status: 'kontrol' as const, docs: [] },
   ] as Step[]).map((x, i) => ({ ...x, no: i + 1 }));
 
-  return { needTareks, tseModels, needBat, batModels, otherTareks, stale, bat, needOrigin, missingGtip, tse, gumruk, drafts, dateRows, per };
+  return { needTareks, tseModels, needBat, batModels, otherTareks, stale, bat, needOrigin, missingGtip, tse, gumruk, drafts, dateRows, per, importerHint };
 }
 export type CustomsPack = Awaited<ReturnType<typeof customsPack>>;
