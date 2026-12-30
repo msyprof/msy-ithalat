@@ -129,7 +129,7 @@ export async function readUgd(pdf: Buffer, ref: string, prevId: string | null): 
 JSON: {"birim":"tebliğde tanımlanan denetim birimi veya null","yururluk":"tebliğin yürürlüğe girdiği tarih YYYY-MM-DD veya null","kodlar":["EK-1|8467.21.10.00.00"],"okunamayan":["..."]}`;
   let parts: Row[], chunks: Buffer[] = [];
   if (aiProvider() === 'mock') { const m = mock(pdf); if (!m) throw new Error('Test verisi yok'); parts = [m]; }
-  else { chunks = await split(pdf, 5); parts = await pool(chunks, 2, c => ask(c, P1, ref)); }
+  else { chunks = await split(pdf, 4); parts = await pool(chunks, 4, c => ask(c, P1, ref)); }
   let ek = 'EK-1'; const raw: { code: string; ek: string; ex: boolean }[] = [], invalid: string[] = [];
   for (const p of parts) { for (const l of (p.kodlar ?? []) as string[]) { const [e, g, x] = String(l).split('|'); if (e && e.trim() !== '?') ek = e.trim().toUpperCase().slice(0, 20); raw.push({ code: dg(g), ek, ex: /ex/i.test(x ?? '') }); } for (const o of (p.okunamayan ?? []) as string[]) invalid.push(String(o).slice(0, 80)); }
   // Her kod resmî tarife cetvelinde bulunmalı
@@ -145,7 +145,7 @@ JSON: {"birim":"tebliğde tanımlanan denetim birimi veya null","yururluk":"tebl
   // Geçen yıl olup bu yıl okunmayan kodlar için ikinci, hedefli okuma
   if (missing.length && chunks.length) {
     const ask2 = `Aşağıdaki GTİP’lerden hangileri bu sayfalardaki ek tablolarda AÇIKÇA yazıyor? Yalnız sayfada gerçekten gördüklerini yaz.\n${missing.slice(0, 400).join(', ')}\nJSON: {"var":["846721100000"]}`;
-    const f = new Set((await pool(chunks, 2, c => ask(c, ask2, ref + ' (kontrol)', 6000))).flatMap(x => ((x.var ?? []) as string[]).map(dg)));
+    const f = new Set((await pool(chunks, 4, c => ask(c, ask2, ref + ' (kontrol)', 6000))).flatMap(x => ((x.var ?? []) as string[]).map(dg)));
     const rows = prevId ? await sql`select code, ek, ex from ugd_kodlar where teblig_id = ${prevId} and code = any(${missing.filter(c => f.has(c))})` : [];
     codes = [...codes, ...rows.map(r => ({ code: r.code as string, ek: String(r.ek ?? ''), ex: !!r.ex }))]; missing = missing.filter(c => !f.has(c));
   }
@@ -261,7 +261,8 @@ export async function runOto(log: string[], deadline: number, find = true): Prom
   while (Date.now() < deadline) {
     const batch = await sql`select *, published::text, effective::text from oto_yukleme where status = 'bekliyor' and tries < 3 and (tries = 0 or updated_at < now() - interval '2 hours') order by case kind when 'yonetmelik' then 0 when 'ugd' then 1 else 2 end, (ref like '%/32') desc, id limit 3`;
     if (!batch.length) break;
-    done.push(...await Promise.all(batch.map(b => processRow(b))));
+    // Kayıtlar sırayla işlenir: veritabanı bağlantısı eşzamanlı sorgu kaldırmıyor; hız, tebliğ içindeki sayfaların paralel okunmasından gelir
+    for (const b of batch) { if (Date.now() >= deadline) break; done.push(await processRow(b)); }
     if (done.some(d => /bütçesi doldu/.test(d))) break;
   }
   // TAREKS listeleri hemen yüklenir (yürürlük tarihini sorgu gözetir); gözetim ve yönetmelik kayıtları kendi gününde/hemen uygulanır

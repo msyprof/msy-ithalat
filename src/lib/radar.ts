@@ -414,6 +414,7 @@ export async function runRadar(opts: { skipNews?: boolean } = {}): Promise<{ ok:
   const usd = Number((await sql`select rate::float from radar_fx where code = 'USD' order by day desc limit 1`)[0]?.rate ?? 0);
   await step('Resmî Gazete', () => stepResmiGazete(log, usd));
   await step('Önlem listeleri', () => stepMeasures(log));
+  await step('Ürün kaydı', async () => { const { backfillProducts } = await import('./auto-products'); const r = await backfillProducts(); if (r) log.push('Dosya kalemleri ürünlere aktarıldı: ' + r); });
   await step('Otomatik listeler', async () => { const { runOto } = await import('./oto-mevzuat'); kalan = await runOto(log, t0 + 7 * 60_000); });
   await step('Çin ve lojistik', () => stepChinaAndLogistics(log));
   if (!opts.skipNews) await step('Haber özeti', () => stepNews(log));

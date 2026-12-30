@@ -85,6 +85,10 @@ export async function callClaude(content: unknown[], system: string, maxTokens =
 /** Çok adımlı mesajlaşma (ör. web araması "pause_turn" ile durursa devam ettirmek için). */
 export type AiExtra = { tools?: unknown[]; timeoutMs?: number; feature?: string };
 
+// Paralel yapay zekâ çağrıları aynı anda veritabanına yazmasın: tek bağlantılı havuzda (Supabase pooler) eşzamanlı sorgu takılıyor.
+let dbChain: Promise<unknown> = Promise.resolve();
+const oneByOne = <T,>(f: () => Promise<T>): Promise<T> => { const p = dbChain.then(f, f); dbChain = p.catch(() => null); return p; };
+
 /** Bu ayki yapay zekâ harcaması ve bütçe ayarı. */
 export async function aiBudget() {
   const [b] = await sql`select value from app_settings where key = 'ai_butce'`;
@@ -131,7 +135,7 @@ async function logUsage(feature: string, model: string, usage: Record<string, un
 export async function claudeMessages(messages: { role: string; content: unknown }[], system: string, maxTokens = 2000, extra: AiExtra = {}): Promise<{ text: string; model: string; content: Record<string, unknown>[]; stop: string }> {
   if (aiProvider() !== 'anthropic') throw new Error('Yapay zekâ anahtarı (ANTHROPIC_API_KEY) henüz tanımlı değil');
   const feature = extra.feature ?? 'diger';
-  await checkBudget(feature);
+  await oneByOne(() => checkBudget(feature));
   const r = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: { 'x-api-key': process.env.ANTHROPIC_API_KEY!, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
@@ -149,7 +153,7 @@ export async function claudeMessages(messages: { role: string; content: unknown 
     throw new Error(`Yapay zekâ servisi hata verdi (${r.status})${tr ? ': ' + tr : msg ? ': ' + msg : ''}`);
   }
   const j = await r.json();
-  await logUsage(feature, String(j.model ?? aiModel()), j.usage);
+  await oneByOne(() => logUsage(feature, String(j.model ?? aiModel()), j.usage));
   const text = (j.content ?? []).filter((c: { type: string }) => c.type === 'text').map((c: { text: string }) => c.text).join('');
   return { text, model: j.model ?? aiModel(), content: j.content ?? [], stop: String(j.stop_reason ?? '') };
 }

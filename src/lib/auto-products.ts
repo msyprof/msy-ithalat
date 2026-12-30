@@ -1,4 +1,4 @@
-import 'server-only';
+// Not: Netlify arka plan fonksiyonunda da kullanılır ('server-only' yok).
 // Dosya kaydedilince kalemler ürün kaydına alınır; tarife cetvelinde bulunan GTİP'ler onaylı işaretlenir (kullanıcı tercihi, 30.12.2026).
 import { sql } from './db';
 import { activeVersion, digits, dotted, type Alt } from './gtip';
@@ -37,5 +37,17 @@ export async function registerItems(items: Item[], supplierId: string, userId: s
     }
   });
   return out;
+}
+/** Bir kez: bu özellikten önce girilmiş açık dosyaların kalemleri de ürün kaydına alınır. Sonrasında her dosya kaydında kendiliğinden eklenir. */
+export async function backfillProducts(): Promise<string | null> {
+  const [d] = await sql`select 1 from radar_sources where key = 'urun_aktarimi'`; if (d) return null;
+  const [u] = await sql`select id from users where role = 'yonetici' order by created_at limit 1`; if (!u) return null;
+  const files = await sql`select id, file_no, supplier_id from import_files where not is_historic order by created_at`; const out: string[] = [];
+  for (const f of files) {
+    const it = await sql`select model, description, gtip, unit_weight_kg from import_items where file_id = ${f.id} order by sort`;
+    const r = await registerItems(it as unknown as Item[], f.supplier_id, u.id); if (r.added || r.approved) out.push(`${f.file_no}: ${autoText(r)}`);
+  }
+  await sql`insert into radar_sources (key, value, checked_at) values ('urun_aktarimi', ${sql.json({ sonuc: out })}, now()) on conflict (key) do nothing`;
+  return out.join(' ') || 'eklenecek kalem yok';
 }
 export const autoText = (r: AutoResult) => `${r.approved} kalemin GTİP’i onaylı${r.added ? `, ${r.added} yeni ürün eklendi` : ''}.` + (r.skipped.length ? ` Onaylanmayan: ${r.skipped.map(x => `${x.model} (${x.why})`).join('; ')}.` : '');
