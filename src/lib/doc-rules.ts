@@ -3,7 +3,30 @@
 import { dirKey } from './directives';
 
 type AnyRec = Record<string, any>;
-export const NEW_MACHINE_DATE = '2027-01-20';
+/** Yürürlükteki yönetmelikler (msy.mevzuat). Sunucu, veritabanındaki güncel listeyi setRegs ile buraya koyar; yeni yönetmelik gelince kurallar kendiliğinden geçer. */
+export type Reg = { konu: string; no: string | null; name: string; effective: string | null; ends: string | null };
+let REGS: Reg[] = [
+  { konu: 'makine', no: '2006/42', name: 'Makina Emniyeti Yönetmeliği (2006/42/AT)', effective: null, ends: '2027-01-19' }, { konu: 'makine', no: '2023/1230', name: 'Makine Emniyeti Yönetmeliği (2023/1230/AB)', effective: '2027-01-20', ends: null },
+  { konu: 'emc', no: '2014/30', name: '', effective: null, ends: null }, { konu: 'lvd', no: '2014/35', name: '', effective: null, ends: null }, { konu: 'rohs', no: '2011/65', name: '', effective: null, ends: null },
+  { konu: 'gurultu', no: '2000/14', name: '', effective: null, ends: null }, { konu: 'emisyon', no: '2016/1628', name: '', effective: null, ends: null },
+];
+export const setRegs = (r: Reg[]) => { if (r.some(x => x.konu === 'makine' && x.no)) REGS = r.filter(x => x.no); };
+const FMT: Record<string, string> = { '2006/42': '2006/42/EC', '2014/30': '2014/30/EU', '2014/35': '2014/35/EU', '2011/65': '2011/65/EU', '2000/14': '2000/14/EC' };
+const shift = (d: string, n: number) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
+const chain = (konu: string) => REGS.filter(r => r.konu === konu).sort((a, b) => (a.effective ?? '').localeCompare(b.effective ?? ''));
+export const konuOf = (no: string) => REGS.find(r => r.no === dirKey(no))?.konu ?? null;
+export const regOf = (no: string) => REGS.find(r => r.no === dirKey(no)) ?? null;
+/** Konunun bugün geçerli yönetmeliği; yenisi 4 ay içinde başlayacaksa (mal o tarihten sonra gelebilir) ikisi birden. */
+function current(konu: string, today: string, arrival: string | null, delivered: boolean): string[] {
+  const c = chain(konu); if (!c.length) return [];
+  const ref = delivered ? arrival ?? '' : today, cur = [...c].reverse().find(r => !r.effective || r.effective <= ref) ?? c[0];
+  const next = delivered ? undefined : c.find(r => r.effective && r.effective > today && r.effective <= shift(today, 120) && !(arrival && arrival < shift(r.effective, -31)));
+  return [cur, next].filter((x): x is Reg => !!x).map(r => FMT[r.no!] ?? `(EU) ${r.no}`);
+}
+/** Beyanda k numaralı mevzuat (veya onun yerine geçen yenisi) var mı? */
+export const hasReg = (have: string[], k: string) => { if (have.includes(k)) return true; const r = regOf(k); return !!r && have.some(h => { const x = regOf(h); return x?.konu === r.konu && (x.effective ?? '') > (r.effective ?? ''); }); };
+/** Henüz yürürlüğe girmemiş mi? */
+export const isFuture = (no: string, today: string) => { const e = regOf(no)?.effective; return !!e && e > today; };
 export const fold = (s: unknown) => String(s ?? '').replace(/ı/g, 'i').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
 
 type Kind = 'machine' | 'battery' | 'charger';
@@ -74,9 +97,9 @@ export function productName(descs: string[], type: ProductType | null, docNames:
 export function requiredDirs(type: ProductType | null, today: string, arrival: string | null, delivered: boolean): string[] {
   if (!type) return [];
   if (type.kind === 'battery') return ['(EU) 2023/1542'];
-  if (type.kind === 'charger') return ['2014/35/EU', '2014/30/EU', '2011/65/EU'];
-  const machine = delivered || (arrival && arrival < '2026-12-20') ? ['2006/42/EC'] : today >= NEW_MACHINE_DATE ? ['(EU) 2023/1230'] : ['2006/42/EC', '(EU) 2023/1230'];
-  return [...machine, '2014/30/EU', ...(type.petrol ? ['(EU) 2016/1628'] : ['2011/65/EU']), ...(type.noise ? ['2000/14/EC'] : [])];
+  const g = (k: string) => current(k, today, arrival, delivered);
+  if (type.kind === 'charger') return [...g('lvd'), ...g('emc'), ...g('rohs')];
+  return [...g('makine'), ...g('emc'), ...(type.petrol ? g('emisyon') : g('rohs')), ...(type.noise ? g('gurultu') : [])];
 }
 /** Bu türün kendi beyanına yazılmayacak mevzuat (ör. akülü el aletinde LVD: 75 V DC altı ve makine mevzuatı kapsamında). */
 export const excludedDirs = (type: ProductType | null) => !type ? [] : type.kind === 'machine' ? ['2014/35', '2023/1542'] : type.kind === 'battery' ? ['2006/42', '2023/1230', '2014/35', '2011/65'] : ['2006/42', '2023/1230', '2023/1542'];

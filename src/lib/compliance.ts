@@ -1,6 +1,6 @@
 // Sertifika ve etiket kontrolü (Aşama 7). Yapay zekâ okur; kurallar burada.
 import { matchModels, coversModel, sameModel } from './models';
-import { productType, requiredDirs } from './doc-rules';
+import { productType, requiredDirs, hasReg, isFuture } from './doc-rules';
 import { dirKey } from './directives';
 import { dirName } from './declaration';
 type AnyRec = Record<string, any>;
@@ -43,8 +43,8 @@ export function checkCertificate(cert: AnyRec, models: string[], supplierName: s
   if ((cert.cert_kind === 'DoC' || doc === 'DoC') && !opts.skipDirs) {
     // Zorunlular ürün türüne göre: elektrikli alet, akü ve elektriksiz alet aynı listeyle değerlendirilmez
     const its = (opts.items ?? []).filter(i => coversModel(cert.models_covered ?? [], String(i.model)));
-    const need = [...new Set(its.flatMap(i => requiredDirs(productType(i.description), todayIso, null, false)).map(dirKey))].filter(k => k !== '2023/1230');
-    const lack = need.filter(k => !have.includes(k) && !(k === '2006/42' && have.includes('2023/1230'))).map(k => dirName(k)[1]);
+    const need = [...new Set(its.flatMap(i => requiredDirs(productType(i.description), todayIso, opts.until ?? null, !!opts.closed)).map(dirKey))].filter(k => !isFuture(k, todayIso));
+    const lack = need.filter(k => !hasReg(have, k)).map(k => dirName(k)[1]);
     if (need.length)
     out.push({ doc, label: 'Direktifler', status: lack.length ? 'warn' : 'ok', note: lack.length ? `Beyanda yazmayan mevzuat: ${lack.join(', ')}. Üreticiden düzeltilmiş beyan isteyin.` : 'Bu ürün türü için gereken mevzuat beyanda var.' });
   }

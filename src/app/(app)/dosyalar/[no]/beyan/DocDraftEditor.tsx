@@ -2,7 +2,7 @@
 import { useMemo, useState } from 'react';
 import ActionForm from '@/components/ActionForm';
 import { saveDraft } from './actions';
-import { checkDates, dirLines, dirName, trDate, type Draft } from '@/lib/declaration';
+import { checkDates, dirName, trDate, type Draft } from '@/lib/declaration';
 
 type Win = { lo: string | null; hi: string | null; suggest: string | null };
 const lines = (s: string) => s.split('\n').map(x => x.trim()).filter(Boolean);
@@ -17,7 +17,7 @@ export default function DocDraftEditor({ no, today, draft, window: w, saved, imp
   const [v, setV] = useState({
     manufacturer: sf.manufacturer ?? draft.manufacturer, address: sf.address ?? draft.address, productName: sf.productName ?? draft.productName,
     brand: sf.brand ?? draft.brand, model: sf.model ?? draft.model, serial: sf.serial ?? '', year: sf.year ?? today.slice(0, 4),
-    directives: sf.directives ?? dirLines(draft.directives).join('\n'),
+    directives: sf.directives ?? draft.lines.join('\n'),
     standards: sf.standards ?? draft.standards.join('\n'),
     basis: sf.basis ?? draft.basis.map(b => `${b.kind}: ${b.no}${b.issuer ? ' – ' + b.issuer : ''}${b.date ? ' (' + trDate(b.date) + ')' : ''}`).join('\n'),
     place: sf.place ?? '', signName: sf.signName ?? draft.signName, signTitle: sf.signTitle ?? draft.signTitle, docNo: sf.docNo ?? `DoC-${(draft.models.length > 1 ? draft.productName : draft.model).toUpperCase().replace(/[^A-Z0-9]+/g, '-')}-${today.slice(0, 4)}`,

@@ -1,7 +1,7 @@
 // Uygunluk Beyanı (EU Declaration of Conformity) taslağı ve belge tarihlerinin tutarlılık kontrolü.
 // Hem sunucuda hem tarayıcıda kullanılabilir (veritabanına bağlı değil).
 import { dirKey } from './directives';
-import { cleanStd, companyKey, DIR_ASK, excludedDirs, foreignStd, partial, productName, productType, requiredDirs, stdFam, supports } from './doc-rules';
+import { cleanStd, companyKey, DIR_ASK, excludedDirs, foreignStd, partial, productName, hasReg, isFuture, konuOf, productType, regOf, requiredDirs, stdFam, supports } from './doc-rules';
 
 type AnyRec = Record<string, any>;
 import { coversModel } from './models';
@@ -25,15 +25,16 @@ const DIR_NAMES: Record<string, [string, string]> = {
   '2009/48': ['Toy Safety Directive 2009/48/EC', 'Oyuncak Güvenliği Yönetmeliği (2009/48/AT)'],
   '2016/425': ['Personal Protective Equipment Regulation (EU) 2016/425', 'Kişisel Koruyucu Donanım Yönetmeliği ((AB) 2016/425)'],
 };
-export const dirName = (d: string) => DIR_NAMES[dirKey(d)] ?? [d, d];
+export const dirName = (d: string): [string, string] => DIR_NAMES[dirKey(d)] ?? [`Regulation ${d}`, regOf(d)?.name || d];
 
 export type DateRow = { label: string; status: 'ok' | 'warn' | 'bad'; note: string };
 export type DocDates = { pi: string | null; ci: string | null; pl: string | null; bl: string | null; etd: string | null; eta: string | null; certs: { name: string; issue: string | null; expiry: string | null }[] };
 
-/** Direktifin beyanda yazılacak hâli. Makine mevzuatı 20.01.2027'de değiştiği için geçiş döneminde ikisi de geçerlilik tarihiyle yazılır. */
+/** Direktifin beyanda yazılacak hâli. Aynı konuda eski ve yeni mevzuat birlikteyse ikisi de geçerlilik tarihiyle yazılır (sunucuda çalışır). */
 export function dirLines(dirs: string[]) {
-  const both = dirs.some(d => dirKey(d) === '2006/42') && dirs.some(d => dirKey(d) === '2023/1230');
-  return dirs.map(d => dirName(d)[0] + (!both ? '' : dirKey(d) === '2006/42' ? ' (until 19 January 2027)' : dirKey(d) === '2023/1230' ? ' (from 20 January 2027)' : ''));
+  const en = (d: string) => new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+  return dirs.map(d => { const r = regOf(d), nx = r && dirs.map(regOf).find(x => x && x !== r && x.konu === r.konu && (x.effective ?? '') > (r.effective ?? '')), pv = r && dirs.map(regOf).some(x => x && x !== r && x.konu === r.konu && (x.effective ?? '') < (r.effective ?? ''));
+    return dirName(d)[0] + (nx ? ` (until ${en(new Date(Date.parse(nx.effective!) - 864e5).toISOString().slice(0, 10))})` : pv && r?.effective ? ` (from ${en(r.effective)})` : ''); });
 }
 export type Evidence = { dir: string; name: string; status: 'ok' | 'kismi' | 'yok' | 'teyit'; docs: string[]; missing: string[]; ask: string };
 export type SignedCheck = { id: string; name: string; models: string[]; issue: string | null; notes: string[] };
@@ -65,7 +66,7 @@ export function buildDraft(f: AnyRec, group: AnyRec[], products: AnyRec[], docs:
   // Mevzuat: ürün türünün zorunluları + ürün kartında seçilenler ve belgelerdekiler; bu ürüne ait olmayanlar çıkarılır
   const delivered = !!f.is_historic || Number(f.status) >= 6;
   const need = requiredDirs(type, today, iso(f.eta), delivered), ex = excludedDirs(type);
-  const fromDocs = [...prodDirs, ...refs.flatMap(r => r.ai_data?.directives ?? []), ...ceD.flatMap(c => c.directives ?? []), ...trD.flatMap(c => c.directives ?? [])].map(String).filter(d => !(need.some(n => dirKey(n) === '2023/1230') && !need.some(n => dirKey(n) === '2006/42') && dirKey(d) === '2006/42'));
+  const fromDocs = [...prodDirs, ...refs.flatMap(r => r.ai_data?.directives ?? []), ...ceD.flatMap(c => c.directives ?? []), ...trD.flatMap(c => c.directives ?? [])].map(String).filter(d => { const k = konuOf(d); return !k || need.some(n => dirKey(n) === dirKey(d)) || !need.some(n => konuOf(n) === k); });
   let dirs = uniq([...need, ...fromDocs], dirKey).filter(d => !ex.includes(dirKey(d)));
   const droppedDirs = uniq(fromDocs, dirKey).filter(d => ex.includes(dirKey(d)));
   // Standartlar önce bu ürüne özel belgelerden; toplu beyandan yalnızca özel belgelerde hiç karşılığı olmayan konular (ör. makine güvenliği) tamamlanır
@@ -82,7 +83,7 @@ export function buildDraft(f: AnyRec, group: AnyRec[], products: AnyRec[], docs:
 
   // Her direktif için dosyada sertifika / test raporu var mı? (Beyanın kendisi kanıt sayılmaz.)
   const evidence: Evidence[] = dirs.map(d => {
-    if (dirKey(d) === '2023/1230') { const has = [...ce, ...tr].filter(x => (x.ai_data.directives ?? []).some((y: string) => dirKey(String(y)) === '2023/1230')); return { dir: d, name: dirName(d)[1], status: has.length ? 'ok' : 'teyit', docs: has.map(x => x.original_name), missing: [], ask: DIR_ASK['2023/1230'] }; }
+    if (dirKey(d) === '2023/1230' || (regOf(d)?.effective && isFuture(d, today))) { const has = [...ce, ...tr].filter(x => (x.ai_data.directives ?? []).some((y: string) => dirKey(String(y)) === dirKey(d))); return { dir: d, name: dirName(d)[1], status: has.length ? 'ok' : 'teyit', docs: has.map(x => x.original_name), missing: [], ask: DIR_ASK[dirKey(d)] ?? 'Üretici, ürünü yeni yönetmeliğe göre de değerlendirdiğini yazılı teyit etmeli.' }; }
     const full = [...ce, ...tr].filter(x => supports(x.ai_data, d) === 'tam'), part = [...ce, ...tr].filter(x => supports(x.ai_data, d) === 'kismi');
     const cov = (l: AnyRec[], m: string) => l.some(x => covers(x.ai_data.models_covered, m) || (x.item_models ?? []).some((y: string) => covers([y], m)));
     const missing = models.filter(m => !cov(full, m));
@@ -94,9 +95,9 @@ export function buildDraft(f: AnyRec, group: AnyRec[], products: AnyRec[], docs:
   const ship = iso(latest('BL')?.shipped_on_board_date) ?? iso(latest('BL')?.date) ?? iso(f.etd);
   const signedDocs: SignedCheck[] = ubHere.map(d => {
     const u = d.ai_data, have = (u.directives ?? []).map((x: string) => dirKey(String(x))), notes: string[] = [];
-    const lack = need.filter(n => dirKey(n) !== '2023/1230' && !have.includes(dirKey(n)));
+    const lack = need.filter(n => !isFuture(n, today) && !hasReg(have, dirKey(n)));
     if (lack.length) notes.push(`Yazmayan zorunlu mevzuat: ${lack.map(x => dirName(x)[1]).join(', ')}.`);
-    if (need.some(n => dirKey(n) === '2023/1230') && !have.includes('2023/1230')) notes.push('Yeni makine yönetmeliği (2023/1230) yazmıyor. Mal 20.01.2027’den sonra piyasaya sunulacaksa güncel beyan gerekir.');
+    for (const n of need.filter(n => isFuture(n, today) && !have.includes(dirKey(n)))) notes.push(`${dirName(n)[1]} yazmıyor. Mal ${trDate(regOf(n)?.effective)} tarihinde veya sonrasında piyasaya sunulacaksa güncel beyan gerekir.`);
     if (names(d) > 1) notes.push('Toplu beyan: farklı ürün türleri tek belgede. Her ürün grubu için ayrı beyan isteyin.');
     const extra = (u.standards ?? []).map(String).filter((x: string) => foreignStd(x, type)); if (extra.length && names(d) <= 1) notes.push(`Bu ürüne ait olmayan standart: ${extra.map(cleanStd).join(', ')}.`);
     const di = iso(u.issue_date); if (!di) notes.push('Tarih okunamadı.'); else if (ship && di > ship) notes.push(`Tarihi (${trDate(di)}) gemiye yüklemeden (${trDate(ship)}) sonra.`);
@@ -115,7 +116,7 @@ export function buildDraft(f: AnyRec, group: AnyRec[], products: AnyRec[], docs:
     key: models.join('+').slice(0, 100), models, model: models.join(', '), typeKey: type?.key ?? null, kind: type?.kind ?? null,
     brand: String(products.find(p => p.brand)?.brand ?? ref?.brand ?? ceD.find(c => c.brand)?.brand ?? sib.find(u => u.brand)?.brand ?? ''),
     productName: name, manufacturer: String(manufacturer), address: String(address),
-    directives: dirs, standards, droppedDirs, droppedStds, partStd, basis, suggested, evidence, signedDocs, needsTechFile: dirs.some(d => dirKey(d) === '2006/42'),
+    directives: dirs, lines: dirLines(dirs), standards, droppedDirs, droppedStds, partStd, basis, suggested, evidence, signedDocs, needsTechFile: dirs.some(d => dirKey(d) === '2006/42'),
     moduleA: type?.kind === 'machine' && type.key !== 'chainsaw' && dirs.some(d => dirKey(d) === '2023/1230'), notified: type?.key === 'chainsaw',
     signName: sm ? sm[1] : sign, signTitle: sm ? sm[2] : '', dates,
   };

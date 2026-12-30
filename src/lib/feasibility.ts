@@ -105,20 +105,23 @@ export async function costDefaults(container: string) {
 
 /** Resmî listeler her yıl 31 Aralık'ta yenilenir. Sistemdeki liste geçen yıla aitse (veya yıl değişmek üzereyse) uyarı metni verir. */
 export async function listYearNote(): Promise<string | null> {
-  const [r] = await sql`select max(left(id, 4))::int as y from ugd_tebligler where id ~ '^[0-9]{4}/'`; const y = r?.y as number | null; if (!y) return null;
-  const d = new Date(Date.now() + 3 * 3600e3), now = d.getUTCFullYear();
-  if (now > y) return `Sistemdeki TAREKS listeleri ${y} yılına ait. ${now} tebliğleri 1 Ocak ${now}’de yürürlüğe girdi ve henüz sisteme yüklenmedi; sonuçları müşavirinize teyit ettirin. Yıl başından önce yola çıkan mala kısa bir süre eski tebliğ uygulanabilir.`;
-  if (now === y && d.getUTCMonth() === 11 && d.getUTCDate() >= 15) return `Sistemdeki TAREKS listeleri ${y} yılına ait. Yeni yılın tebliğleri genellikle 31 Aralık’ta yayımlanır ve 1 Ocak ${y + 1}’de başlar. Bu tarihten sonra beyanname verilecek mal için listeyi müşavirinize teyit ettirin.`;
+  const rows = await sql`select split_part(id, '/', 2) as n, max(left(id, 4))::int as y from ugd_tebligler where id ~ '^[0-9]{4}/' group by 1`; if (!rows.length) return null;
+  const y = Math.max(...rows.map(r => r.y as number)), d = new Date(Date.now() + 3 * 3600e3), now = d.getUTCFullYear(), eski = rows.filter(r => r.y < now).map(r => Number(r.n)).sort((a, b) => a - b);
+  if (eski.length) return `TAREKS listelerinden ${eski.length === rows.length ? 'hiçbiri' : `${eski.length} tanesi (tebliğ no: ${eski.join(', ')})`} ${eski.length === rows.length ? 'henüz' : ''} ${now} yılına yenilenmedi. Sistem Resmî Gazete’yi her sabah kontrol edip yenisini kendiliğinden yükler; o zamana kadar bu listelerdeki sonuçları müşavirinize teyit ettirin.`.replace(/\s+/g, ' ');
+  if (now === y && d.getUTCMonth() === 11 && d.getUTCDate() >= 15) return `Sistemdeki TAREKS listeleri ${y} yılına ait. Yeni yılın tebliğleri genellikle 31 Aralık’ta yayımlanır ve 1 Ocak ${y + 1}’de başlar. Yayımlanınca sistem kendiliğinden yükleyecek; bu tarihten sonra beyanname verilecek mal için sonucu müşavirinize teyit ettirin.`;
   return null;
 }
+
+/** Her tebliğ numarasının bugün yürürlükte olan en yeni sürümü (ör. 1 Ocak'ta 2026/9 yerine 2027/9). */
+const AKTIF = () => sql`select distinct on (split_part(id, '/', 2)) * from ugd_tebligler where coalesce(yururluk, make_date(left(id, 4)::int, 1, 1)) <= (now() at time zone 'Europe/Istanbul')::date order by split_part(id, '/', 2), left(id, 4)::int desc`;
 
 /** GTİP'in hangi ürün güvenliği tebliği listelerinde olduğu (kesin, resmî listeden). */
 export async function ugdFor(code: string) {
   const d = digits(code);
-  const rows = await sql`select k.code, k.ex, k.ek, t.id, t.name, t.birim, t.source_url, t.notes from ugd_kodlar k join ugd_tebligler t on t.id = k.teblig_id where ${d} like k.code || '%' order by length(k.code) desc`;
-  const [{ n }] = await sql`select count(*)::int as n from ugd_tebligler`;
+  const rows = await sql`select k.code, k.ex, k.ek, t.id, t.name, t.birim, t.source_url, t.notes from ugd_kodlar k join (${AKTIF()}) t on t.id = k.teblig_id where ${d} like k.code || '%' order by length(k.code) desc`;
+  const [{ n }] = await sql`select count(*)::int as n from (${AKTIF()}) t`;
   // OCR ile okunamayan kayıtlardan bu GTİP'e yakın olan var mı (ilk 6 hane)? Varsa kesin "gerekmez" denmez.
-  const near = await sql`select id, r from ugd_tebligler, unnest(review) r where regexp_replace(r, '\\D', '', 'g') like ${d.slice(0, 6) + '%'}`;
+  const near = await sql`select id, r from (${AKTIF()}) t, unnest(review) r where regexp_replace(r, '\\D', '', 'g') like ${d.slice(0, 6) + '%'}`;
   const seen = new Set<string>(); const hits: { teblig: string; name: string; birim: string | null; ek: string | null; ex: boolean; listed: string; url: string | null; notes: string | null }[] = [];
   for (const r of rows) { const k = r.id + '|' + (r.ek ?? ''); if (seen.has(k)) continue; seen.add(k); hits.push({ teblig: r.id, name: r.name, birim: r.birim, ek: r.ek, ex: r.ex, listed: r.code, url: r.source_url, notes: r.notes }); }
   return { stale: await listYearNote().catch(() => null), loaded: n, hits, near: near.map(x => `${x.id}: ${x.r}`) };

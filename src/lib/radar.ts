@@ -38,7 +38,7 @@ type Ev = {
   source_name?: string | null; source_url?: string | null; source_date?: string | null; verified?: boolean; by_ai?: boolean; effective?: string | null;
 };
 /** Uyarıyı kaydeder; aynı parmak izi daha önce kaydedildiyse hiçbir şey yapmaz. Yeni kayıt olduysa true döner. */
-async function addEvent(e: Ev) {
+export async function addEvent(e: Ev) {
   const row = {
     fp: e.fp.slice(0, 200), cat: e.cat, kind: e.kind, level: e.level, title: e.title.slice(0, 300), body: e.body.slice(0, 3000), action: e.action?.slice(0, 600) ?? null,
     impact: sql.json((e.impact ?? {}) as never), source_name: e.source_name?.slice(0, 200) ?? null, source_url: e.source_url?.slice(0, 600) ?? null,
@@ -48,7 +48,7 @@ async function addEvent(e: Ev) {
   return r.length > 0;
 }
 
-async function fetchText(url: string, ms = 12_000): Promise<string | null> {
+export async function fetchText(url: string, ms = 12_000): Promise<string | null> {
   // Yalnız yerel testte: internet yerine hazır örnek dosyalardan okur (canlıda MAIL_DEV tanımlı değildir)
   if (process.env.RADAR_TEST_DIR && process.env.MAIL_DEV === '1') {
     const { readFileSync, existsSync } = await import('node:fs');
@@ -66,7 +66,17 @@ async function fetchText(url: string, ms = 12_000): Promise<string | null> {
     try { return new TextDecoder(cs.toLowerCase()).decode(buf); } catch { return buf.toString('utf8'); }
   } catch (e) { fetchErrors[url] = (e as Error).name === 'AbortError' ? `zaman aşımı (${ms / 1000} sn)` : String((e as Error).cause ?? (e as Error).message).slice(0, 80); return null; } finally { clearTimeout(t); }
 }
-const htmlText = (h: string) => h.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, ' ').replace(/<br\s*\/?>|<\/p>|<\/tr>|<\/div>/gi, '\n').replace(/<[^>]+>/g, ' ')
+/** İkili dosya (PDF, zip) indirir. */
+export async function fetchBuf(url: string, ms = 60_000): Promise<Buffer | null> {
+  if (process.env.RADAR_TEST_DIR && process.env.MAIL_DEV === '1') {
+    const { readFileSync, existsSync } = await import('node:fs'); const D = process.env.RADAR_TEST_DIR;
+    const f = (JSON.parse(readFileSync(D + '/map.json', 'utf8')) as Record<string, string>)[url]; if (!f || !existsSync(D + '/' + f)) { fetchErrors[url] = 'HTTP 404'; return null; }
+    return readFileSync(D + '/' + f);
+  }
+  try { const r = await fetch(url, { signal: AbortSignal.timeout(ms), cache: 'no-store', headers: UA }); if (!r.ok) { fetchErrors[url] = `HTTP ${r.status}`; return null; } return Buffer.from(await r.arrayBuffer()); }
+  catch (e) { fetchErrors[url] = String((e as Error).message).slice(0, 80); return null; }
+}
+export const htmlText = (h: string) => h.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, ' ').replace(/<br\s*\/?>|<\/p>|<\/tr>|<\/div>/gi, '\n').replace(/<[^>]+>/g, ' ')
   .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n))).replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim();
 
 async function getSource(key: string) { const [r] = await sql`select value, checked_at from radar_sources where key = ${key}`; return (r?.value ?? null) as Record<string, unknown> | null; }
@@ -190,19 +200,21 @@ function matchImpact(codes: { gtip: string; eski?: string | null; yeni?: string 
 }
 const RG_SYS = 'Türkiye’de el aletleri ve bahçe makineleri ithal eden MSY Professional için Resmî Gazete metinlerini inceleyen bir gümrük ve dış ticaret uzmanısın. Yalnızca verilen metne dayan; metinde olmayan GTİP, oran veya tarihi asla uydurma. Yalnızca JSON cevap ver.';
 async function stepResmiGazete(log: string[], usd: number) {
+  const { isAutoTitle } = await import('./oto-mevzuat');   // listeleri otomatik okunan tebliğler burada ayrıca yorumlatılmaz
   const today = todayIst();
   const st = (await getSource('resmigazete')) ?? {};
-  let from = (st.last as string | undefined) ? addDays(st.last as string, 1) : addDays(today, -1);
+  // Mükerrer sayılar sabah taramasından sonra çıkabilir: son okunan gün bir kez daha okunur (aynı başlık ikinci kez işlenmez)
+  let from = (st.last as string | undefined) ? (st.last as string) < today ? st.last as string : addDays(today, 1) : addDays(today, -1);
   if (Date.parse(from) < Date.parse(addDays(today, -7))) from = addDays(today, -7);
   const { prods, open } = await productsAndOpen();
   const prodList = prods.filter(p => p.gtip).slice(0, 150).map(p => `${p.model} | ${p.description} | ${p.gtip}`).join('\n');
   let scanned = 0, hits = 0, events = 0, aiCalls = 0, fetched = false; const skipped: string[] = []; let last = st.last as string | undefined;
   for (let d = from; Date.parse(d) <= Date.parse(today); d = addDays(d, 1)) {
     const [y, m, dd] = d.split('-');
-    const pages = [`https://www.resmigazete.gov.tr/eskiler/${y}/${m}/${y}${m}${dd}.htm`, `https://www.resmigazete.gov.tr/eskiler/${y}/${m}/${y}${m}${dd}M1.htm`];
+    const pages = [`https://www.resmigazete.gov.tr/eskiler/${y}/${m}/${y}${m}${dd}.htm`, ...['M1', 'M2', 'M3', 'M4', 'M5', 'M6'].map(x => `https://www.resmigazete.gov.tr/eskiler/${y}/${m}/${y}${m}${dd}${x}.htm`)];
     const base = `https://www.resmigazete.gov.tr/eskiler/${y}/${m}/`;
     const htmls = await Promise.all(pages.map(u => fetchText(u, 10_000)));
-    if (!htmls[0] && !htmls[1]) {
+    if (!htmls.some(Boolean)) {
       // Geçmiş bir günün sayfası yok (404): o gün gazete yayımlanmamıştır, sonraki güne geçilir. Aksi hâlde tarama o günde takılı kalırdı.
       if (d !== today && fetchErrors[pages[0]] === 'HTTP 404') { fetched = true; skipped.push(trDate(d)); last = d; continue; }
       // Bugünkü sayı henüz yayımlanmamış ya da site cevap vermedi: bir sonraki taramada bu günden devam edilir.
@@ -216,7 +228,7 @@ async function stepResmiGazete(log: string[], usd: number) {
       links.set(base + mm[2], htmlText(mm[3]).replace(/\s+/g, ' ').replace(/^[–\-\s]+/, '').trim());
     }
     scanned += links.size; last = d;
-    for (const [url, title] of [...links].filter(([, t]) => RG_KEYWORDS.test(t.toLocaleLowerCase('tr-TR'))).slice(0, 8)) {
+    for (const [url, title] of [...links].filter(([, t]) => RG_KEYWORDS.test(t.toLocaleLowerCase('tr-TR')) && !isAutoTitle(t)).slice(0, 12)) {
       hits++;
       const fp = 'rg:' + url;
       if ((await sql`select 1 from radar_events where fp = ${fp}`).length) continue;
@@ -391,7 +403,8 @@ En fazla 8 madde. Hiçbir önemli gelişme yoksa "items": [] ver.`;
 }
 
 // ───────────────────────── Çalıştırma ─────────────────────────
-export async function runRadar(opts: { skipNews?: boolean } = {}) {
+export async function runRadar(opts: { skipNews?: boolean } = {}): Promise<{ ok: boolean; log: string[]; errors?: string[]; kalan?: number }> {
+  const t0 = Date.now(); let kalan = 0;
   await sql`insert into radar_sources (key) values ('calisma') on conflict do nothing`;
   const lock = await sql`update radar_sources set checked_at = now(), value = ${sql.json({ basladi: new Date().toISOString() } as never)} where key = 'calisma' and (checked_at is null or checked_at < now() - interval '15 minutes' or value ? 'bitti') returning key`;
   if (!lock.length) return { ok: false, log: ['Radar zaten çalışıyor.'] };
@@ -401,11 +414,12 @@ export async function runRadar(opts: { skipNews?: boolean } = {}) {
   const usd = Number((await sql`select rate::float from radar_fx where code = 'USD' order by day desc limit 1`)[0]?.rate ?? 0);
   await step('Resmî Gazete', () => stepResmiGazete(log, usd));
   await step('Önlem listeleri', () => stepMeasures(log));
+  await step('Otomatik listeler', async () => { const { runOto } = await import('./oto-mevzuat'); kalan = await runOto(log, t0 + 7 * 60_000); });
   await step('Çin ve lojistik', () => stepChinaAndLogistics(log));
   if (!opts.skipNews) await step('Haber özeti', () => stepNews(log));
   const today = todayIst();
   await sql`insert into radar_reports (day, data) values (${today}, ${sql.json({ log, errors, at: new Date().toISOString() } as never)})
     on conflict (day) do update set data = excluded.data, created_at = now()`;
   await sql`update radar_sources set value = ${sql.json({ bitti: new Date().toISOString() } as never)} where key = 'calisma'`;
-  return { ok: errors.length === 0, log, errors };
+  return { ok: errors.length === 0, log, errors, kalan };
 }

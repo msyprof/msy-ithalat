@@ -4,6 +4,14 @@ import { itemsTotal, num, paymentPlan, missingFor } from './domain';
 import { prodDirMap } from './doccompare';
 import { haveTypes } from './models';
 import { analyze } from './analysis';
+import { setRegs } from './doc-rules';
+
+/** Yürürlükteki yönetmelik listesini kurallara aktarır (en çok 30 saniyede bir okunur). */
+let regAt = 0;
+export async function refreshRegs(force = false) {
+  if (!force && Date.now() - regAt < 30_000) return; regAt = Date.now();
+  try { setRegs(await sql`select konu, no, name, effective::text, ends::text from mevzuat where no is not null` as never); } catch { /* tablo henüz yoksa yerleşik liste kullanılır */ }
+}
 
 export type FileRow = Record<string, any>;
 
@@ -14,6 +22,7 @@ export async function nextFileNo(year = new Date().getFullYear()) {
 
 export async function loadFile(no: string) {
   if (!/^IMP-\d{4}-\d{3,}$/.test(no)) return null;
+  await refreshRegs();
   // Tek veritabanı gidiş-dönüşü: sunucu ile veritabanı farklı bölgelerdeyken hız için önemli.
   const [r] = await sql`
     with f as (select f.*, s.short_name, s.name as supplier_name from import_files f join suppliers s on s.id = f.supplier_id where f.file_no = ${no})
@@ -53,6 +62,7 @@ export async function syncPlan(fileId: string) {
 
 /** Tüm dosyaları kontrolleriyle birlikte yükler (panel, kontrol ve uygunluk ekranları için). Yılda ~10 dosya için yeterince hızlı. */
 export async function loadAll() {
+  await refreshRegs();
   const [r] = await sql`
     select
       (select coalesce(json_agg(x order by x.file_no desc), '[]') from (select f.*, s.short_name, s.name as supplier_name from import_files f join suppliers s on s.id = f.supplier_id) x) as files,
