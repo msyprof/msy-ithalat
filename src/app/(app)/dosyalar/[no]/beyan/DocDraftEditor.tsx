@@ -23,7 +23,7 @@ export default function DocDraftEditor({ no, today, draft, window: w, saved, imp
     place: sf.place ?? '', signName: sf.signName ?? draft.signName, signTitle: sf.signTitle ?? draft.signTitle, docNo: sf.docNo ?? `DoC-${(draft.models.length > 1 ? draft.productName : draft.model).toUpperCase().replace(/[^A-Z0-9]+/g, '-')}-${today.slice(0, 4)}`,
     techFile: sf.techFile ?? '', v: '2',
   });
-  const [date, setDate] = useState(shipD && today > shipD ? today : saved?.date ?? today);
+  const [date, setDate] = useState(shipD && today > shipD ? '' : saved?.date ?? today);
   const [imp, setImp] = useState({ unvan: 'MSY Professional', adres: '', tel: '', eposta: '', web: '', vergi: '', ...(importer ?? {}) });
   const set = (k: keyof typeof v) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setV({ ...v, [k]: e.target.value });
   const setI = (k: keyof typeof imp) => (e: React.ChangeEvent<HTMLInputElement>) => setImp({ ...imp, [k]: e.target.value });
@@ -31,7 +31,7 @@ export default function DocDraftEditor({ no, today, draft, window: w, saved, imp
   const ship = shipD;
   const empty = ([['address', 'üretici adresi'], ['brand', 'marka'], ['place', 'düzenlendiği yer'], ['signName', 'imzalayan'], ['signTitle', 'görevi'], ['standards', 'standartlar']] as [keyof typeof v, string][]).filter(([k]) => !v[k].trim()).map(x => x[1]).concat(draft.needsTechFile && !v.techFile.trim() ? ['teknik dosya yetkilisi'] : []).concat(imp.adres.trim() ? [] : ['ithalatçı adresi (siz)']);
   const lateNow = !!ship && today > ship;
-  const bad = rows.some(r => r.status === 'bad') || !lines(v.directives).length || (lateNow && date !== today);
+  const bad = rows.some(r => r.status === 'bad') || !lines(v.directives).length || lateNow;
 
   const inp = (k: keyof typeof v, label: string, wide = false) => <div className={wide ? 'full' : ''}><label htmlFor={'dd-' + k}>{label}</label><input id={'dd-' + k} className="fi" value={v[k]} onChange={set(k)} /></div>;
   const ta = (k: keyof typeof v, label: string) => <div className="full"><label htmlFor={'dd-' + k}>{label}</label><textarea id={'dd-' + k} className="fi" rows={Math.max(3, lines(v[k]).length + (k === 'directives' ? 4 : 1))} value={v[k]} onChange={set(k)} /></div>;
@@ -40,7 +40,7 @@ export default function DocDraftEditor({ no, today, draft, window: w, saved, imp
     <div className="no-print">
       {draft.signedDocs.length > 0 && <div className="card" style={{ marginBottom: 12 }}><h2>Dosyadaki imzalı beyanlar</h2>
         <table className="t"><tbody>{draft.signedDocs.map(d => <tr key={d.id}><td><a href={`/belge/${d.id}`} target="_blank" rel="noopener noreferrer">{d.name}</a><div className="sml">Model: {d.models.join(', ')} · Tarih: {trDate(d.issue)}</div>{d.notes.map((n, i) => <div key={i} className="sml" style={{ color: 'var(--rk)' }}>{n}</div>)}</td><td><span className={'pill ' + (d.notes.length ? 'w' : 'ok')}>{d.notes.length ? 'Kontrol et' : 'Uygun'}</span></td></tr>)}</tbody></table></div>}
-      {lateNow && <div className="amsg w" style={{ maxWidth: 'none', marginTop: 0, marginBottom: 12 }}>Mal {trDate(ship)} tarihinde gemiye yüklenmiş. Yeni beyan yalnızca <b>bugünün tarihiyle</b> hazırlanabilir; eski tarih yazmak geriye tarih atmak olur ve kabul edilmez. Üreticinin yüklemeden önce imzaladığı beyan varsa aslını da isteyin.</div>}
+      {lateNow && <div className="amsg e" style={{ maxWidth: 'none', marginTop: 0, marginBottom: 12 }}>Mal {trDate(ship)} tarihinde gemiye yüklenmiş. TSE, beyanın yüklemeden önce hazır olmasını ister; yükleme sonrası tarih kabul edilmez, bugün hazırlanan beyana eski tarih yazmak da geriye tarih atmak olur. Üreticiden, yüklemeden önce imzaladığı beyanın aslını isteyin ve “Belgeler” sekmesine yükleyin. Aşağıdaki taslağı, gelen beyanda bulunması gerekenleri karşılaştırmak için kullanın.</div>}
       <div className="card" style={{ marginBottom: 12 }}><h2>Direktifler ve dayanakları</h2>
         <table className="t"><tbody>{draft.evidence.map(e => <tr key={e.dir}><td><b>{e.name}</b><div className="sml">{e.docs.length ? <>Dosyada: {e.docs.join(', ')}</> : null}</div>{e.status !== 'ok' && <div className="sml">{e.status === 'kismi' && e.missing.length ? <>Yeterli belgesi olmayan model: {e.missing.join(', ')}. </> : null}{e.ask}</div>}</td><td><span className={'pill ' + (e.status === 'ok' ? 'ok' : e.status === 'yok' ? 'r' : 'w')}>{e.status === 'ok' ? 'Belge var' : e.status === 'yok' ? 'Belge yok' : e.status === 'teyit' ? 'Teyit alın' : 'Eksik'}</span></td></tr>)}</tbody></table>
         {draft.partStd.length > 0 && <div className="amsg w" style={{ marginTop: 8 }}>Dosyadaki test raporu standartların tamamını kapsamıyor: {draft.partStd.join('; ')}. Üreticiden tam test raporu isteyin.</div>}
@@ -51,7 +51,7 @@ export default function DocDraftEditor({ no, today, draft, window: w, saved, imp
       <div className="card">
         <h2>Tarih</h2>
         <div className="form-grid">
-          <div><label htmlFor="dd-date">Beyan tarihi</label><input id="dd-date" type="date" className="fi" value={date} max={today} min={lateNow ? today : undefined} onChange={e => setDate(e.target.value)} /></div>
+          <div><label htmlFor="dd-date">Beyan tarihi</label><input id="dd-date" type="date" className="fi" value={date} max={today} disabled={lateNow} onChange={e => setDate(e.target.value)} /></div>
           <div className="sml" style={{ alignSelf: 'end' }}>Uygun aralık: <b>{trDate(w.lo)}</b> (son sertifika/rapor) – <b>{trDate(w.hi)}</b> (fatura / gemiye yükleme)</div>
         </div>
         <table className="t" style={{ marginTop: 10 }}><tbody>{rows.map((r, i) => <tr key={i}><td><b>{r.label}</b><div className="sml">{r.note}</div></td><td><span className={'pill ' + (r.status === 'ok' ? 'ok' : r.status === 'bad' ? 'r' : 'w')}>{r.status === 'ok' ? 'Uygun' : r.status === 'bad' ? 'Aykırı' : 'Kontrol et'}</span></td></tr>)}</tbody></table>
@@ -82,7 +82,7 @@ export default function DocDraftEditor({ no, today, draft, window: w, saved, imp
       </ActionForm>
       <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap', alignItems: 'center' }}>
         <button type="button" className="btn k" disabled={bad || !date} onClick={() => window.print()}>Yazdır / PDF olarak kaydet</button>
-        {(bad || !date) && <span className="sml" style={{ color: 'var(--rk)' }}>Tarih kurallara aykırıyken veya yönetmelik listesi boşken yazdırılamaz.</span>}
+        {(bad || !date) && <span className="sml" style={{ color: 'var(--rk)' }}>{lateNow ? 'Mal yüklendikten sonra yeni beyan basılamaz.' : 'Tarih kurallara aykırıyken veya yönetmelik listesi boşken yazdırılamaz.'}</span>}
         {empty.length > 0 && <span className="sml" style={{ color: 'var(--rk)' }}>Üretici tamamlamalı: {empty.join(', ')}.</span>}
       </div>
       <p className="sml muted">Beyan üreticinin belgesidir: üretici yetkilisi imzalar ve kaşeler. Taslağı tedarikçinize gönderin, imzalı halini yüklemeden önce tarihiyle birlikte “Belgeler” sekmesine ekleyin.</p>
