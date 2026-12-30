@@ -275,9 +275,11 @@ export async function runOto(log: string[], deadline: number, find = true): Prom
 /** Deneme: sistemde zaten yüklü bir tebliği yeniden okur ve kayıtlı listeyle karşılaştırır. Hiçbir listeyi değiştirmez. */
 export async function trial(id: string) {
   const [t] = await sql`select id, name, source_url from ugd_tebligler where id = ${id}`; if (!t) return;
-  const url = `deneme:${id}:${Date.now()}`, put = (status: string, summary: string) => sql`insert into oto_yukleme ${sql({ kind: 'deneme', ref: id, title: t.name, source_url: url, published: todayIst(), status, summary })} on conflict (kind, source_url) do update set status = excluded.status, summary = excluded.summary, updated_at = now()`;
+  const url = `deneme:${id}:${Date.now()}`, put = async (status: string, summary: string) => { for (let k = 0; ; k++) try { await sql`insert into oto_yukleme ${sql({ kind: 'deneme', ref: id, title: t.name, source_url: url, published: todayIst(), status, summary })} on conflict (kind, source_url) do update set status = excluded.status, summary = excluded.summary, updated_at = now()`; return; } catch (e) { if (k >= 2) throw e; await new Promise(r => setTimeout(r, 1500)); } };
   try {
-    const pdf = await fetchBuf(t.source_url, 60_000); if (!pdf) return void await put('hata', `Resmî Gazete dosyası indirilemedi (${fetchErrors[t.source_url] ?? ''}).`);
+    await put('bekliyor', 'Resmî Gazete dosyası indiriliyor.');
+    const pdf = await fetchBuf(t.source_url, 60_000); if (!pdf) { await put('hata', `Resmî Gazete dosyası indirilemedi (${fetchErrors[t.source_url] ?? ''}).`); return; }
+    await put('bekliyor', `Dosya indi (${Math.round(pdf.length / 1024)} KB), yapay zekâ okuyor.`);
     const old = new Set((await sql`select distinct code from ugd_kodlar where teblig_id = ${id}`).map(r => r.code as string));
     const r = await readUgd(pdf, id, null), got = new Set(r.codes.map(c => c.code)), same = [...old].filter(c => got.has(c)).length;
     await put('yuklendi', `Deneme: ${old.size} kodun ${same} tanesi ilk okumada aynen okundu. Eksik: ${[...old].filter(c => !got.has(c)).slice(0, 12).join(', ') || 'yok'}. Fazla: ${[...got].filter(c => !old.has(c)).slice(0, 12).join(', ') || 'yok'}. Cetvelde olmayan: ${r.invalid.length}.`);

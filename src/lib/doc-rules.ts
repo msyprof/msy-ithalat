@@ -57,7 +57,9 @@ const BATTERY: Def = { key: 'battery', kind: 'battery', re: /battery|batarya|\bp
 const CHARGER: Def = { key: 'charger', kind: 'charger', re: /charger|sarj (cihazi|aleti)/, en: 'Battery Charger' };
 export type ProductType = Def & { cordless: boolean; petrol: boolean };
 
-export function productType(desc: unknown): ProductType | null {
+/** Tür önce GTİP’ten (akü: 8506/8507), yoksa açıklamadan anlaşılır; açıklamadaki yazım hatası gruplamayı bozmaz. */
+export function productType(desc: unknown, gtip?: unknown): ProductType | null {
+  if (/^850[67]/.test(String(gtip ?? '').replace(/\D/g, ''))) return { ...BATTERY, cordless: false, petrol: false };
   const t = fold(desc); if (!t) return null;
   const petrol = /petrol|gasoline|benzin|\b\d{2,3} ?cc\b/.test(t);
   const cordless = !petrol && /cordless|akulu|sarjli|battery|li-?ion|\b(12|16|18|20|21|24|36|40)(\.\d)? ?v\b/.test(t);
@@ -68,8 +70,8 @@ export function productType(desc: unknown): ProductType | null {
   return machine ? { ...machine, cordless, petrol } : null;
 }
 /** Aynı beyanda toplanacak kalemler: aynı tür ürün (Cordless Drill 7116, 7113, 7118 → tek beyan). */
-export function groupKey(desc: unknown, model: string) {
-  const p = productType(desc); if (p) return `${p.key}|${p.cordless}|${p.petrol}`;
+export function groupKey(desc: unknown, model: string, gtip?: unknown) {
+  const p = productType(desc, gtip); if (p) return `${p.key}|${p.cordless}|${p.petrol}`;
   const w = fold(desc).replace(fold(model), ' ').replace(/[^a-z0-9]+/g, ' ').split(' ').filter(x => x && !/\d/.test(x));
   return w.some(x => x.length >= 4) ? 'ad|' + w.join(' ') : 'model|' + fold(model);
 }

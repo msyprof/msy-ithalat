@@ -43,7 +43,7 @@ export async function customsPack(f: AnyRec, items: AnyRec[], docs: AnyRec[], ap
   const today = todayIst();
   // Aynı tür ürünün bütün modelleri tek beyanda toplanır (ör. Cordless Drill: 7116, 7113, 7118)
   const groups = new Map<string, AnyRec[]>();
-  for (const c of cov) { const it = items.find(i => String(i.model) === c.model)!; const p = products.find(x => String(x.model).toUpperCase() === c.model.toUpperCase()); const k = groupKey(it.description || p?.description, c.model); groups.set(k, [...(groups.get(k) ?? []), it]); }
+  for (const c of cov) { const it = items.find(i => String(i.model) === c.model)!; const p = products.find(x => String(x.model).toUpperCase() === c.model.toUpperCase()); const k = groupKey(it.description || p?.description, c.model, it.gtip ?? p?.gtip); groups.set(k, [...(groups.get(k) ?? []), it]); }
   const drafts = [...groups.values()].map(g => {
     const ps = g.map(i => products.find(x => String(x.model).toUpperCase() === String(i.model).toUpperCase())).filter(Boolean) as AnyRec[];
     const pd = [...new Set(g.flatMap(i => prodDirs[normModel(i.model)] ?? []).concat(ps.flatMap(p => p.required_directives ?? [])))];

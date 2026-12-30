@@ -43,7 +43,7 @@ export function checkCertificate(cert: AnyRec, models: string[], supplierName: s
   if ((cert.cert_kind === 'DoC' || doc === 'DoC') && !opts.skipDirs) {
     // Zorunlular ürün türüne göre: elektrikli alet, akü ve elektriksiz alet aynı listeyle değerlendirilmez
     const its = (opts.items ?? []).filter(i => coversModel(cert.models_covered ?? [], String(i.model)));
-    const need = [...new Set(its.flatMap(i => requiredDirs(productType(i.description), todayIso, opts.until ?? null, !!opts.closed)).map(dirKey))].filter(k => !isFuture(k, todayIso));
+    const need = [...new Set(its.flatMap(i => requiredDirs(productType(i.description, i.gtip), todayIso, opts.until ?? null, !!opts.closed)).map(dirKey))].filter(k => !isFuture(k, todayIso));
     const lack = need.filter(k => !hasReg(have, k)).map(k => dirName(k)[1]);
     if (need.length)
     out.push({ doc, label: 'Direktifler', status: lack.length ? 'warn' : 'ok', note: lack.length ? `Beyanda yazmayan mevzuat: ${lack.join(', ')}. Üreticiden düzeltilmiş beyan isteyin.` : 'Bu ürün türü için gereken mevzuat beyanda var.' });

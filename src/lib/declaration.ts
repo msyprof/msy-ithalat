@@ -45,7 +45,7 @@ export function buildDraft(f: AnyRec, group: AnyRec[], products: AnyRec[], docs:
   const any = (d: AnyRec) => models.some(m => covers(d.ai_data?.models_covered, m) || (d.item_models ?? []).some((x: string) => covers([x], m)));
   const of = (t: string) => docs.filter(d => d.doc_type === t && d.ai_data);
   const latest = (t: string) => of(t).sort((a, b) => String(b.uploaded_at).localeCompare(String(a.uploaded_at)))[0]?.ai_data ?? null;
-  const type = productType(descs[0]) ?? productType(products[0]?.description);
+  const type = productType(descs[0], group[0]?.gtip) ?? productType(products[0]?.description, products[0]?.gtip);
   const ce = of('CE').filter(any), tr = of('TR').filter(any), ubHere = of('UB').filter(any);
   // En çok bu ürüne özel beyan önce: toplu beyan (çok ürünlü) en sona
   const names = (d: AnyRec) => String(d.ai_data?.product_name ?? '').split(/[;,\n]+/).filter(x => x.trim()).length;
@@ -118,7 +118,7 @@ export function buildDraft(f: AnyRec, group: AnyRec[], products: AnyRec[], docs:
     productName: name, manufacturer: String(manufacturer), address: String(address),
     directives: dirs, lines: dirLines(dirs), standards, droppedDirs, droppedStds, partStd, basis, suggested, evidence, signedDocs, needsTechFile: dirs.some(d => dirKey(d) === '2006/42'),
     moduleA: type?.kind === 'machine' && type.key !== 'chainsaw' && dirs.some(d => dirKey(d) === '2023/1230'), notified: type?.key === 'chainsaw',
-    signName: sm ? sm[1] : sign, signTitle: sm ? sm[2] : '', dates,
+    signName: sm ? sm[1].trim() : sign, signTitle: sm ? sm[2].split(/\s*[,;]\s*/).filter(x => x && !sameCo(x, manufacturer) && !companyKey(manufacturer).startsWith(companyKey(x) || '#') && !/^(co|ltd|inc)\.?/i.test(x)).join(', ') : '', dates,
   };
 }
 export type Draft = ReturnType<typeof buildDraft>;
