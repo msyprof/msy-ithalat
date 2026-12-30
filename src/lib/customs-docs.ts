@@ -12,7 +12,7 @@ import { todayIst, num } from './domain';
 type AnyRec = Record<string, any>;
 export type Step = { no: number; title: string; why: string; status: 'var' | 'eksik' | 'hazirlanir' | 'gerekmez' | 'kontrol'; docs: { id: string; name: string }[]; action?: { label: string; href: string }; note?: string };
 
-export async function customsPack(f: AnyRec, items: AnyRec[], docs: AnyRec[], approvedUb: AnyRec[], prodDirs: Record<string, string[]>) {
+export async function customsPack(f: AnyRec, items: AnyRec[], docs: AnyRec[], approvedUb: AnyRec[], prodDirs: Record<string, string[]>, kararlar: string[] = []) {
   const live = docs.filter(d => !d.deleted_at);
   const by = (t: string) => live.filter(d => d.doc_type === t).map(d => ({ id: d.id as string, name: d.original_name as string }));
   const codes = [...new Set(items.map(i => String(i.gtip ?? '').replace(/\D/g, '')).filter(c => c.length >= 8))];
@@ -56,7 +56,7 @@ export async function customsPack(f: AnyRec, items: AnyRec[], docs: AnyRec[], ap
     const ps = g.map(i => products.find(x => String(x.model).toUpperCase() === String(i.model).toUpperCase())).filter(Boolean) as AnyRec[];
     const pd = [...new Set(g.flatMap(i => prodDirs[normModel(i.model)] ?? []).concat(ps.flatMap(p => p.required_directives ?? [])))];
     const ai = g.map(i => obl[String(i.gtip ?? '').replace(/\D/g, '')]).find(Boolean) ?? ps.map(p => obl[String(p.gtip ?? '').replace(/\D/g, '')]).find(Boolean) ?? null;
-    const dr = buildDraft(f, g, ps, live, approvedUb, pd, ai, today, bilinen);
+    const dr = buildDraft(f, g, ps, live, approvedUb, pd, ai, today, bilinen, kararlar);
     const optional = cov.filter(c => dr.models.includes(c.model)).every(c => c.opt);
     const unsigned = cov.filter(c => dr.models.includes(c.model) && !c.doc && !c.opt).map(c => c.model);
     return { model: dr.model, unsigned, optional, draft: dr, window: dateWindow(dr.dates) };
@@ -87,11 +87,11 @@ export async function customsPack(f: AnyRec, items: AnyRec[], docs: AnyRec[], ap
     { no: 1, title: 'Çevre Uyum İzni (firmanız adına)', why: 'Akü ithal eden firmanın bu izni almış olması gerekir. TAREKS’te “Ön İzin” bölümünden başvurulur. İzniniz yoksa mal gelmeden başvurun.', status: 'kontrol', docs: [] },
     { no: 2, title: 'Taşıma belgesi (konşimento) veya gümrük belgesi', why: 'Başvuruya eklenir.', status: st(has('BL')), docs: by('BL') },
     { no: 3, title: 'Fatura veya proforma fatura', why: 'Başvuruya eklenir.', status: st(has('CI') || has('PI')), docs: has('CI') ? by('CI') : by('PI') },
-    { no: 4, title: 'Akredite laboratuvar raporu (zararlı madde oranları)', why: 'Akü tipinin Atık Pil ve Akümülatörlerin Kontrolü Yönetmeliği sınırlarına uyduğunu gösterir. Fiili denetime düşerse 20 iş günü içinde yüklenir; üreticiden önceden isteyin.', status: 'kontrol', docs: [] },
-    { no: 5, title: 'Ürün fotoğrafları (gümrük sahasında çekilir)', why: 'Fiili denetimde müşaviriniz yükler.', status: 'kontrol', docs: [] },
-    { no: 6, title: 'Taşıma güvenliği: MSDS ve UN 38.3 test özeti', why: 'Lityum akü tehlikeli madde kurallarıyla taşınır; armatör ve liman isteyebilir. TAREKS belgesi değildir.', status: sds.length ? 'var' : 'kontrol', docs: sds },
+    { no: 4, title: 'Taşıma güvenliği: MSDS ve UN 38.3 test özeti', why: 'Lityum akü tehlikeli madde kurallarıyla taşınır; armatör ve liman isteyebilir. TAREKS belgesi değildir.', status: sds.length ? 'var' : 'kontrol', docs: sds },
   ] : [];
 
+  // Yalnızca fiili denetime düşerse istenir: ana listede değil, “duruma göre gerekebilecekler”de durur
+  const ekstra: Step[] = needBat ? [{ no: 1, title: 'Akredite laboratuvar raporu (zararlı madde oranları)', why: 'Akü tipinin Atık Pil ve Akümülatörlerin Kontrolü Yönetmeliği sınırlarına uyduğunu gösterir. Fiili denetime düşerse 20 iş günü içinde yüklenir; üreticiden önceden isteyin.', status: 'kontrol', docs: [] }] : [];
   const gumruk: Step[] = ([
     { no: 1, title: 'Ticari fatura (asıl, imzalı ve kaşeli)', why: 'Gümrük kıymetinin ve beyannamenin temeli.', status: st(has('CI')), docs: by('CI') },
     { no: 2, title: 'Çeki listesi (Packing List)', why: 'Koli sayısı, brüt/net ağırlık; fatura ile aynı tarih ve numara olmalı.', status: st(has('PL')), docs: by('PL') },
@@ -105,6 +105,6 @@ export async function customsPack(f: AnyRec, items: AnyRec[], docs: AnyRec[], ap
     { no: 10, title: 'İthalattan sonra: GEKAP beyanı', why: 'Elektrikli alet, akü ve ambalaj ithal eden firma Geri Kazanım Katılım Payı beyannamesi verir ve öder. Mali müşavirinize ithalat miktarlarını (kg) iletin.', status: 'kontrol' as const, docs: [] },
   ] as Step[]).map((x, i) => ({ ...x, no: i + 1 }));
 
-  return { needTareks, tseModels, needBat, batModels, otherTareks, stale, bat, needOrigin, missingGtip, tse, gumruk, drafts, dateRows, per, importerHint };
+  return { needTareks, tseModels, needBat, batModels, otherTareks, stale, bat, ekstra, needOrigin, missingGtip, tse, gumruk, drafts, dateRows, per, importerHint, slots };
 }
 export type CustomsPack = Awaited<ReturnType<typeof customsPack>>;

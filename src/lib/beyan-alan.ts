@@ -7,7 +7,7 @@ export function initialFields(draft: Draft, sf: Record<string, string>, today: s
   return {
     manufacturer: sf.manufacturer ?? draft.manufacturer, address: sf.address || draft.address, productName: sf.productName ?? draft.productName,
     brand: sf.brand || draft.brand, model: sf.model ?? draft.model, serial: sf.serial ?? '', year: sf.year ?? today.slice(0, 4),
-    directives: sf.directives ?? draft.lines.join('\n'), standards: sf.standards ?? draft.standards.join('\n'),
+    directives: sf.directives?.replace(/ \((until|from) \d{1,2} \w+ \d{4}\)/g, '') ?? draft.lines.join('\n'), standards: sf.standards ?? draft.standards.join('\n'),
     basis: sf.basis ?? draft.basis.map(b => `${b.kind.replace(/^Sertifika/, 'Certificate').replace(/^Test raporu/, 'Test report')}: ${b.no}${b.issuer ? ' – ' + b.issuer : ''}${b.date ? ' (' + trDate(b.date) + ')' : ''}`).join('\n'),
     place: sf.place || draft.place, signName: sf.signName || draft.signName, signTitle: sf.signTitle || draft.signTitle,
     docNo: sf.docNo ?? `DoC-${(draft.models.length > 1 ? draft.productName : draft.model).toUpperCase().replace(/[^A-Z0-9]+/g, '-')}-${today.slice(0, 4)}`,

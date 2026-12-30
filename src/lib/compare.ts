@@ -93,7 +93,26 @@ export function compareFile(sys: { items: AnyRec[]; container_no?: string | null
   const iv: Record<string, string> = {}; const is: string[] = [];
   for (const c of ['SİSTEM', 'PI', 'CI']) if (D[c]?.incoterm) { const t = String(D[c]!.incoterm).toUpperCase().match(/EXW|FOB|CFR|CIF|DAP|DDP|FCA|CPT|CIP/)?.[0] ?? String(D[c]!.incoterm); iv[c] = String(D[c]!.incoterm); is.push(t); }
   if (is.length > 1) add('incoterm', 'Sevkiyat', 'Teslim şekli', iv, new Set(is).size > 1, 'Teslim şekli (Incoterm) farklı.');
+  // 4) Konşimentodaki HS kodları ↔ kalemlerin GTİP'i. Yalnızca ilk 6 hane dünyada ortaktır; sonrası ülkeye göre değişir.
+  if (docs.BL) {
+    const hs6 = (x: unknown) => String(x ?? '').replace(/\D/g, '').slice(0, 6), dot = (c: string) => c.length > 4 ? `${c.slice(0, 4)}.${c.slice(4)}` : c;
+    const bl = blHs(docs.BL), ours = new Map<string, string[]>();
+    for (const i of sys.items) { const c = hs6(i.gtip); if (c.length === 6) ours.set(c, [...(ours.get(c) ?? []), String(i.model)]); }
+    const same = (a: string, b: string) => { const n = Math.min(a.length, b.length); return a.slice(0, n) === b.slice(0, n); }, blT = bl.map(dot).join(', ') || 'yazmıyor';
+    if (!bl.length) add('gtip:bl', 'GTİP', 'Konşimentodaki GTİP', { 'SİSTEM': [...ours.keys()].map(dot).join(', ') || '—', BL: 'yok' }, false, Array.isArray(docs.BL.hs_codes) ? 'Konşimentoda GTİP (HS kodu) yazmıyor; karşılaştırılamadı.' : 'Konşimento bu kontrol eklenmeden önce okunmuş. Belgenin sayfasından “Yeniden oku”ya basın.', true);
+    else {
+      for (const c of bl) { const m = [...ours].filter(([k]) => same(k, c)); if (!m.length) { const yakin = [...ours.keys()].filter(k => k.slice(0, 4) === c.slice(0, 4));
+        add(`gtip:bl:${c}`, 'GTİP', `Konşimentodaki ${dot(c)}`, { 'SİSTEM': [...ours.keys()].map(dot).join(', ') || '—', BL: dot(c) }, true, `Konşimentoda yazan ${dot(c)} kodu dosyadaki hiçbir kalemde yok${yakin.length ? ` (en yakını ${yakin.map(dot).join(', ')})` : ''}. Kalemin GTİP’i veya konşimento yanlış olabilir; gümrük beyannamesinden önce müşavirinize sorun.`); } }
+      for (const [c, ms] of ours) { const v = bl.some(b => same(c, b)); add(`gtip:sis:${c}`, 'GTİP', `${ms.join(', ')} · ${dot(c)}`, { 'SİSTEM': dot(c), BL: v ? dot(c) : blT }, false, `${dot(c)} konşimentoda yazmıyor (${ms.join(', ')}). Konşimentoya bazen yalnızca ana ürünün kodu yazılır; müşaviriniz eksik bulursa düzeltme isteyin.`, !v); }
+    }
+  }
   return out;
+}
+/** Konşimentoda yazan HS kodları (ilk 6 hane, tekrarsız). Eski okumalarda mal tanımının içinden aranır. */
+export function blHs(d: AnyRec): string[] {
+  const l: string[] = Array.isArray(d.hs_codes) ? d.hs_codes.map(String) : [];
+  if (!l.length) for (const m of String(d.description_of_goods ?? '').matchAll(/(?:H\.?\s?S\.?|HTS|GT[İI]P)(?:\s*(?:CODE|NO|KODU))?S?\s*[:.#]?\s*((?:\d{4}[\d. ]*[,;/&\s]*)+)/gi)) l.push(...m[1].split(/[,;/&\n]+|\s{1,}(?=\d{4})/));
+  return [...new Set(l.map(x => x.replace(/\D/g, '')).filter(x => x.length >= 4 && x.length <= 14).map(x => x.slice(0, 6)))];
 }
 
 /** Dekont tutarlarının ödeme planıyla uyumu (banka kesintisi için %1 tolerans). */

@@ -182,3 +182,5 @@ textarea.fi{min-height:80px;width:100%}
 .imz .btn{min-height:44px;display:inline-flex;align-items:center}.imz .tus{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}.imz .dur{flex-basis:100%}.imz .dur:empty{display:none}
 .imz .gel{color:var(--ok);margin:6px 0;overflow-wrap:anywhere}.imz .uy{color:var(--wk);margin:6px 0}.imz .hat{color:var(--rk);margin:6px 0;flex-basis:100%}.imz footer{font-size:13px;color:var(--mu);margin-top:20px}.imz footer span{display:block}
 .imzp h3{font-size:15px;margin:18px 0 4px}
+.gerek{margin-bottom:12px}
+.gerek summary{cursor:pointer;padding:8px 0}

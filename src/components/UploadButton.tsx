@@ -29,7 +29,7 @@ export async function uploadOne(no: string, type: string, file: File, onStep?: (
   return r;
 }
 
-export default function UploadButton({ no, type, label = 'Yükle', primary, model, models, taslak, aria, kind, multiple }: { no: string; type: string; label?: string; primary?: boolean; model?: string; models?: string[]; taslak?: boolean; aria?: string; kind?: 'urun' | 'koli'; multiple?: boolean }) {
+export default function UploadButton({ no, type, label = 'Yükle', primary, model, models, taslak, konu, aria, kind, multiple }: { no: string; type: string; label?: string; primary?: boolean; model?: string; models?: string[]; taslak?: boolean; konu?: string; aria?: string; kind?: 'urun' | 'koli'; multiple?: boolean }) {
   const ref = useRef<HTMLInputElement>(null);
   const [step, setStep] = useState(''); const [err, setErr] = useState('');
   const router = useRouter();
@@ -39,7 +39,7 @@ export default function UploadButton({ no, type, label = 'Yükle', primary, mode
       setErr(''); const bad: string[] = [];
       for (const [k, file] of files.entries()) {
         const on = files.length > 1 ? `${k + 1}/${files.length} · ` : '';
-        try { await uploadOne(no, type, file, t => setStep(on + t), taslak ? 'taslak' : undefined, undefined, { models: models ?? (model ? [model] : undefined), kind }); }
+        try { await uploadOne(no, type, file, t => setStep(on + t), taslak ? 'taslak' : undefined, konu, { models: models ?? (model ? [model] : undefined), kind }); }
         catch (x) { bad.push((files.length > 1 ? file.name + ': ' : '') + (x as Error).message); }
       }
       setStep(''); setErr(bad.join(' · ')); router.refresh();

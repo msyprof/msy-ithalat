@@ -19,6 +19,7 @@ import { customsPack } from '@/lib/customs-docs';
 import { trDate } from '@/lib/declaration';
 import { updateShipment, saveItems, changeStatus, updateCustoms } from '../actions';
 import { savePayment } from '@/app/(app)/odemeler/actions';
+import Gerekenler from './beyan/Gerekenler';
 import { decide } from '@/app/(app)/kontrol/actions';
 import { trashDoc, restoreDoc } from '@/app/(app)/belgeler/actions';
 import { ACTION_LABELS } from '@/lib/audit';
@@ -132,9 +133,9 @@ export default async function Page({ params, searchParams }: { params: Promise<{
       groups.map(g => { const cs = A.checks.filter(c => c.group === g); const used = cols.filter(c => cs.some(x => c in x.values));
         return (<div className="card" key={g} style={{ marginBottom: 16 }}><h2>{g}</h2><div className="scroll"><table className="t"><thead><tr><th>Kontrol</th>{used.map(c => <th key={c}>{c === 'SİSTEM' ? 'Sistem kaydı' : c}</th>)}<th>Sonuç</th></tr></thead><tbody>
           {cs.map(c => { const de = A.dec.get(c.key);
-            return (<tr key={c.key}><td><b>{c.label}</b>{c.note && <div className="sml" style={{ color: de ? 'var(--mu)' : 'var(--rk)' }}>{c.note}</div>}</td>
+            return (<tr key={c.key}><td><b>{c.label}</b>{c.note && <div className="sml" style={{ color: de || c.status === 'eksik' ? 'var(--mu)' : 'var(--rk)' }}>{c.note}</div>}</td>
               {used.map(col => <td key={col} className={c.status === 'bad' && !de ? 'bad' : ''}>{c.values[col] ?? '—'}</td>)}
-              <td style={{ whiteSpace: 'nowrap' }}>{c.status === 'ok' ? <span className="pill ok">Uyumlu</span> : de ? <><span className={'pill ' + (de.decision === 'kabul' ? 'ok' : 'w')}>{de.decision === 'kabul' ? 'Kabul edildi' : 'Tedarikçiye soruldu'}</span>
+              <td style={{ whiteSpace: 'nowrap' }}>{c.status === 'ok' ? <span className="pill ok">Uyumlu</span> : c.status === 'eksik' ? <span className="pill n">Bilgi</span> : de ? <><span className={'pill ' + (de.decision === 'kabul' ? 'ok' : 'w')}>{de.decision === 'kabul' ? 'Kabul edildi' : 'Tedarikçiye soruldu'}</span>
                 <ActionForm action={decide}><input type="hidden" name="no" value={no} /><input type="hidden" name="key" value={c.key} /><input type="hidden" name="decision" value="" /><button className="btn sm" style={{ marginTop: 4 }}>Geri al</button></ActionForm></>
                 : <div style={{ display: 'flex', gap: 4, flexDirection: 'column' }}><span className="pill r">Tutarsız</span>
                   <ActionForm action={decide}><input type="hidden" name="no" value={no} /><input type="hidden" name="key" value={c.key} /><input type="hidden" name="decision" value="kabul" /><button className="btn sm k">Doğru kabul et</button></ActionForm>
@@ -182,7 +183,9 @@ export default async function Page({ params, searchParams }: { params: Promise<{
   }
 
   if (tab === 'tse') {
-    const P = await customsPack(f, items, docs, approvedCe, prodDirs);
+    const kararlar = decisions.filter(x => x.decision === 'kabul').map(x => String(x.check_key));
+    const P = await customsPack(f, items, docs, approvedCe, prodDirs, kararlar);
+    const [ith] = await sql`select value from app_settings where key = 'ithalatci'`;
     const PILL: Record<string, [string, string]> = { var: ['ok', 'Dosyada var'], eksik: ['r', 'Eksik'], hazirlanir: ['w', 'Sistem taslak hazırlar'], gerekmez: ['n', 'Gerekmez'], kontrol: ['w', 'Kontrol edin'] };
     const steps = (list: typeof P.tse) => <ol className="steps">{list.map(x => <li key={x.no}><div className="st-h"><b>{x.title}</b> <span className={'pill ' + PILL[x.status][0]}>{PILL[x.status][1]}</span></div>
       <div className="sml muted">{x.why}</div>{x.note && <div className="sml" style={{ marginTop: 2 }}>{x.note}</div>}
@@ -192,6 +195,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
     body = (<div style={{ display: 'grid', gap: 16 }}>
       {P.missingGtip.length > 0 && <div className="amsg e" style={{ maxWidth: 'none', marginTop: 0 }}>GTİP'i girilmemiş kalemler: {P.missingGtip.join(', ')}. TSE ve gümrük kontrolleri bu kalemler için yapılamaz; “Ürün kalemleri” sekmesinden GTİP girin.</div>}
       {P.stale && <div className="amsg w" style={{ maxWidth: 'none', marginTop: 0 }}>{P.stale}</div>}
+      <Gerekenler no={no} P={P} docs={docs as never} kararlar={kararlar} adres={!!((ith?.value as Record<string, string> | undefined)?.adres || P.importerHint)} eta={!!f.eta} status={Number(f.status)} />
       <div className="card"><h2>Özet</h2><p className="sml" style={{ margin: 0 }}>{P.needTareks && <>TSE denetimi (TAREKS) <b>gerekli</b>: {P.tseModels.join(', ')}. </>}{P.needBat && <>Akü denetimi (TAREKS, Ticaret Bakanlığı) <b>gerekli</b>: {P.batModels.join(', ')}. </>}{P.otherTareks.length > 0 && <>Diğer TAREKS denetimi: {P.otherTareks.join('; ')}. </>}{!P.needTareks && !P.needBat && !P.otherTareks.length && <>Kalemlerin hiçbiri sistemdeki ürün güvenliği (TAREKS) listelerinde yok. </>}{miss ? <>Dosyada <b>{miss} zorunlu belge eksik</b>.</> : 'Zorunlu belgeler dosyada.'}</p>
         <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}><Link className="btn p" href={`/dosyalar/${no}/beyan`}>Uygunluk beyanı taslakları</Link><a className="btn" href={`/dosyalar/${no}/belge-listesi`} target="_blank" rel="noopener noreferrer">Müşavire belge listesi (yazdır)</a><a className="btn" href={`/dosyalar/${no}/musavir-paketi`}>Belgeleri sıralı indir (ZIP)</a></div></div>
       {P.needTareks && <div className="card"><h2>1. TSE (TAREKS) başvurusu için belgeler</h2><p className="sml muted" style={{ marginTop: 0 }}>Başvuruyu müşaviriniz TAREKS sistemine bu sırayla yükler. Başvuru, gümrük beyannamesi tescil edilmeden yapılır. Fiili denetime düşerse belgeler 20 iş günü içinde yüklenir.</p>{steps(P.tse)}</div>}

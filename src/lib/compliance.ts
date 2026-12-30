@@ -16,7 +16,7 @@ function modelRow(doc: string, written: string[], models: string[], assigned: st
   return { doc, label, status: 'bad', note: `Belgede yazan model (${w.join(', ')}) bu dosyadaki kalemlerin hiçbiri değil. Başka ürünün belgesi olabilir.` };
 }
 
-export function checkCertificate(cert: AnyRec, models: string[], supplierName: string, todayIso: string, opts: { skipModels?: boolean; doc?: string; skipDirs?: boolean; assigned?: string[]; until?: string | null; closed?: boolean; items?: AnyRec[]; ship?: string | null } = {}): CItem[] {
+export function checkCertificate(cert: AnyRec, models: string[], supplierName: string, todayIso: string, opts: { skipModels?: boolean; doc?: string; skipDirs?: boolean; assigned?: string[]; until?: string | null; closed?: boolean; items?: AnyRec[]; ship?: string | null; elimde?: string[] } = {}): CItem[] {
   const out: CItem[] = []; const doc = opts.doc ?? cert.cert_kind ?? 'Sertifika';
   // Her belge yalnızca kendi kalemini kapsar; başka kalemlerin bu belgede geçmemesi sorun değildir. Belgesi olmayan kalemler ayrıca listelenir.
   if (!opts.skipModels) out.push(modelRow(doc, cert.models_covered ?? [], models, opts.assigned ?? []));
@@ -44,7 +44,7 @@ export function checkCertificate(cert: AnyRec, models: string[], supplierName: s
     // Zorunlular ürün türüne göre: elektrikli alet, akü ve elektriksiz alet aynı listeyle değerlendirilmez
     const its = (opts.items ?? []).filter(i => coversModel(cert.models_covered ?? [], String(i.model)));
     const need = [...new Set(its.flatMap(i => requiredDirs(productType(i.description, i.gtip), todayIso, opts.until ?? null, !!opts.closed)).map(dirKey))].filter(k => !isFuture(k, todayIso));
-    const lack = need.filter(k => !hasReg(have, k)).map(k => dirName(k)[1]);
+    const lack = need.filter(k => !hasReg(have, k) && !(opts.elimde ?? []).includes(k)).map(k => dirName(k)[1]);
     if (need.length)
     out.push({ doc, label: 'Direktifler', status: lack.length ? 'warn' : 'ok', note: lack.length ? `Beyanda yazmayan mevzuat: ${lack.join(', ')}. Üreticiden düzeltilmiş beyan isteyin.` : 'Bu ürün türü için gereken mevzuat beyanda var.' });
   }

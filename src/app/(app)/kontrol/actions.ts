@@ -14,6 +14,6 @@ export async function decide(_: AState, fd: FormData): Promise<AState> {
     on conflict (file_id, check_key) do update set decision = excluded.decision, note = excluded.note, decided_by = excluded.decided_by, decided_at = now()`;
   else return { error: 'Geçersiz karar.' };
   await c.log('kontrol_karari', { dosya: no, kontrol: key, karar: d || 'geri_alindi' });
-  revalidatePath(`/dosyalar/${no}`); revalidatePath('/kontrol');
+  revalidatePath(`/dosyalar/${no}`); revalidatePath(`/dosyalar/${no}/beyan`); revalidatePath('/kontrol'); revalidatePath('/');
   return { ok: d === 'sor' ? 'Tedarikçiye sorulacaklar listesine eklendi.' : 'Karar kaydedildi.' };
 }

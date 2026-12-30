@@ -86,26 +86,26 @@ function refFor(ce: AnyRec, approved: AnyRec[]) {
 }
 
 /** Ürün kartında tanımlı zorunlu direktiflerin beyanda olup olmadığı (onaylı referanstan bağımsız). */
-function requiredRow(ce: AnyRec, fileModels: string[], prodDirs: Record<string, string[]>): DRow | null {
+function requiredRow(ce: AnyRec, fileModels: string[], prodDirs: Record<string, string[]>, elimde: string[] = []): DRow | null {
   const mine = new Set(modelsOf(ce.ai_data)); const inFile = fileModels.map(model).filter(m => mine.has(m));
   const need = new Map<string, { d: string; models: string[] }>();
   for (const m of inFile) for (const d of prodDirs[m] ?? []) { const k = dirKey(d); const e = need.get(k) ?? { d, models: [] }; e.models.push(m); need.set(k, e); }
   if (!need.size) return null;
   const have = new Set(list(ce.ai_data?.directives).map(dirKey));
-  const miss = [...need.entries()].filter(([k]) => !have.has(k) && !(k === '2006/42' && have.has('2023/1230')));   // yeni makine yönetmeliği eskisinin yerine geçer
+  const miss = [...need.entries()].filter(([k]) => !have.has(k) && !elimde.includes(k) && !(k === '2006/42' && have.has('2023/1230')));   // yeni makine yönetmeliği eskisinin yerine geçer
   return miss.length ? { label: 'Zorunlu direktifler', status: 'bad', note: `Ürün kartında zorunlu olarak tanımlı ama beyanda olmayan: ${miss.map(([, v]) => `${v.d} (${v.models.join(', ')})`).join('; ')}.` }
     : { label: 'Zorunlu direktifler', status: 'ok', note: `Ürün kartındaki ${need.size} zorunlu direktifin hepsi beyanda var.` };
 }
 
 /** Dosyadaki her okunmuş uygunluk beyanını, tedarikçinin onaylı beyanlarından en uygun olanıyla karşılaştırır. */
-export function ceCompareAll(docs: AnyRec[], approved: AnyRec[], fileModels: string[], prodDirs: Record<string, string[]> = {}): DocCompare[] {
+export function ceCompareAll(docs: AnyRec[], approved: AnyRec[], fileModels: string[], prodDirs: Record<string, string[]> = {}, elimde: string[] = []): DocCompare[] {
   return docs.filter(d => d.doc_type === 'UB' && d.ai_status === 'okundu' && d.ai_data && !d.deleted_at)
     .sort((a, b) => String(b.uploaded_at).localeCompare(String(a.uploaded_at)))
     .map(ce => {
       const ref = refFor(ce, approved);
       return { docId: ce.id, name: ce.original_name, approved: !!ce.approved_at || approved.some(a => a.id === ce.id),
         ref: ref ? { id: ref.id, name: ref.original_name, file_no: ref.file_no, approved_at: ref.approved_at } : null,
-        rows: [requiredRow(ce, fileModels, prodDirs), ...(ref ? compareDoC(ref.ai_data ?? {}, ce.ai_data, fileModels) : [])].filter((r): r is DRow => !!r) };
+        rows: [requiredRow(ce, fileModels, prodDirs, elimde), ...(ref ? compareDoC(ref.ai_data ?? {}, ce.ai_data, fileModels) : [])].filter((r): r is DRow => !!r) };
     });
 }
 /** Ürün kartlarından gelen { model: direktifler } eşlemesini karşılaştırma anahtarlarına çevirir. */

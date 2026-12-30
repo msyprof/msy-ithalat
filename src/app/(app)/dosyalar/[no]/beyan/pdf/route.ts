@@ -10,7 +10,6 @@ export async function GET(req: Request, { params }: { params: Promise<{ no: stri
   const { no } = await params, keys = new URL(req.url).searchParams.getAll('g');
   const h = await hazirla(no, keys.length ? keys : null);
   if (!h || !h.gruplar.length) return no200('İmzalatılacak declaration yok.', 404);
-  if (h.gec) return no200('Fatura kesildikten veya mal yüklendikten sonra yeni declaration hazırlanmaz. Fabrikadan, önceden imzaladığı belgenin aslını isteyin.', 409);
   if (h.bos.length) return no200(`Direktif listesi boş: ${h.bos.join(', ')}. Önce taslağı tamamlayın.`, 409);
   const pdf = await declarationPdf(h.gruplar, `Declaration of Conformity ${no}`);
   await audit('beyan_pdf', { userId: user.id, email: user.email, detail: { dosya: no, gruplar: h.gruplar.map(g => g.name) } });
