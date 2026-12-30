@@ -45,7 +45,7 @@ export default async function Panel() {
     const bal = await aiBalance(); if (bal?.low) alerts.push({ r: bal.left <= 1, t: bal.left <= 0 ? 'Yapay zekâ bakiyesi bitti' : 'Yapay zekâ bakiyesi azaldı', s: `Kalan yaklaşık ${bal.left.toFixed(2).replace('.', ',')} $. Bakiye bitince belge okuma ve GTİP sorguları durur.`, href: '/yapay-zeka' });
     if (limit > 0 && spent >= limit * 0.8) alerts.push({ r: over, t: over ? 'Aylık yapay zekâ bütçesi doldu' : 'Yapay zekâ bütçesinin %80’i kullanıldı', s: `${spent.toFixed(2)} $ / ${limit} $. ${over ? 'Radarın yapay zekâ işleri ay sonuna kadar durdu.' : ''}`, href: '/radar?sekme=ayarlar' });
   }
-  if (can(me.role, 'gumruk')) { const [o] = await sql`select count(*) filter (where status = 'onay')::int as onay, count(*) filter (where status = 'hata' and updated_at > now() - interval '14 days')::int as hata from oto_yukleme`.catch(() => [{ onay: 0, hata: 0 }]);
+  if (can(me.role, 'gumruk')) { const [o] = await sql`select count(*) filter (where status = 'onay')::int as onay, count(*) filter (where status = 'hata' and kind <> 'deneme' and updated_at > now() - interval '14 days')::int as hata from oto_yukleme`.catch(() => [{ onay: 0, hata: 0 }]);
     if (o.onay) alerts.push({ r: true, t: `${o.onay} resmî liste onayınızı bekliyor`, s: 'Otomatik okunan listede emin olunamayan yer var. Onaylayana kadar eski liste kullanılır.', href: '/gumruk#otomatik' });
     if (o.hata) alerts.push({ r: false, t: `${o.hata} resmî liste kendiliğinden yüklenemedi`, s: 'Ayrıntı Gümrük ve GTİP sayfasında.', href: '/gumruk#otomatik' }); }
   const ta = { n: q.ta as number }, tv = { n: q.tv as number };

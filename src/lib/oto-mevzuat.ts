@@ -257,9 +257,10 @@ async function processRow(x: Row): Promise<string> {
 /** Otomatik güncelleme. Süre dolarsa kalanlar sonraki çalışmaya kalır; dönüş: bekleyen iş sayısı. */
 export async function runOto(log: string[], deadline: number, find = true): Promise<number> {
   if (find) { await stepTables(log); await stepFind(log); }
+  await sql`delete from oto_yukleme where kind = 'deneme' and status in ('bekliyor', 'hata') and created_at < now() - interval '20 minutes'`;   // yarım kalan denemeler
   const done: string[] = [];
   while (Date.now() < deadline) {
-    const batch = await sql`select *, published::text, effective::text from oto_yukleme where status = 'bekliyor' and tries < 3 and (tries = 0 or updated_at < now() - interval '2 hours') order by case kind when 'yonetmelik' then 0 when 'ugd' then 1 else 2 end, (ref like '%/32') desc, id limit 3`;
+    const batch = await sql`select *, published::text, effective::text from oto_yukleme where status = 'bekliyor' and kind <> 'deneme' and tries < 3 and (tries = 0 or updated_at < now() - interval '2 hours') order by case kind when 'yonetmelik' then 0 when 'ugd' then 1 else 2 end, (ref like '%/32') desc, id limit 3`;
     if (!batch.length) break;
     // Kayıtlar sırayla işlenir: veritabanı bağlantısı eşzamanlı sorgu kaldırmıyor; hız, tebliğ içindeki sayfaların paralel okunmasından gelir
     for (const b of batch) { if (Date.now() >= deadline) break; done.push(await processRow(b)); }
@@ -268,7 +269,7 @@ export async function runOto(log: string[], deadline: number, find = true): Prom
   // TAREKS listeleri hemen yüklenir (yürürlük tarihini sorgu gözetir); gözetim ve yönetmelik kayıtları kendi gününde/hemen uygulanır
   const today = todayIst();
   for (const r of await sql`select id, kind, ref from oto_yukleme where status = 'hazir' and (kind <> 'gozetim' or effective <= ${today})`) { try { done.push(await applyRow(r.id)); } catch (e) { await sql`update oto_yukleme set status = 'hata', summary = ${(e as Error).message.slice(0, 300)} where id = ${r.id}`; } }
-  const [{ n }] = await sql`select count(*)::int as n from oto_yukleme where status = 'bekliyor' and tries = 0`;
+  const [{ n }] = await sql`select count(*)::int as n from oto_yukleme where status = 'bekliyor' and kind <> 'deneme' and tries = 0`;
   if (done.length) log.push(`Otomatik yükleme: ${done.join('; ').slice(0, 1500)}${n ? `; ${n} kayıt sırada` : ''}`);
   return n;
 }
