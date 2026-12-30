@@ -30,3 +30,4 @@ grant select, insert on msy.ai_usage to msy_app;
 grant usage, select on sequence msy.radar_events_id_seq, msy.freight_quotes_id_seq, msy.ai_usage_id_seq to msy_app;
 grant select, insert, update, delete on msy.oto_yukleme, msy.mevzuat to msy_app;
 grant usage, select on sequence msy.oto_yukleme_id_seq, msy.mevzuat_id_seq to msy_app;
+grant select, insert, update on msy.imza_istekleri to msy_app;

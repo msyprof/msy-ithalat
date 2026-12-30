@@ -37,6 +37,8 @@ export default async function Panel() {
     { const cov = ceCoverage(x.items, x.docs).filter(c => !c.opt); const rem = cov.length ? docReminder(x.f, todayIst(), cov.every(c => c.doc)) : null; const miss = cov.filter(c => !c.doc).map(c => c.model);
       if (rem === 'hazirla') alerts.push({ r: true, t: `${no}: yüklemeden önce uygunluk beyanı hazırlayın`, s: `İmzalı beyanı olmayan: ${miss.join(', ')}. Taslak hazır; üreticiye yüklemeden önce imzalatın.`, href: `/dosyalar/${no}/beyan` });
       if (rem === 'eksik') alerts.push({ r: true, t: `${no}: limana yaklaşıyor, imzalı uygunluk beyanı eksik`, s: `${miss.join(', ')} · TSE başvurusu ve gümrük belgelerini kontrol edin.`, href: base + 'tse' }); }
+    const imza = x.docs.filter(d => d.source === 'imza_linki' && !d.approved_at && Date.now() - +new Date(d.uploaded_at) < 14 * 864e5);
+    if (imza.length) alerts.push({ r: false, t: `${no}: fabrikadan ${imza.length} imzalı declaration geldi`, s: 'İmza, kaşe ve tarihi kontrol edin; doğruysa belgenin sayfasından onaylayın.', href: `/belgeler/${imza[0].id}` });
     const err = x.docs.filter(d => d.ai_status === 'hata').length; if (err) alerts.push({ r: false, t: `${no}: ${err} belge okunamadı`, s: 'Belgeyi yeniden okutun veya değerleri elle girin.', href: base + 'belgeler' });
   }
   if (can(me.role, 'radar')) {

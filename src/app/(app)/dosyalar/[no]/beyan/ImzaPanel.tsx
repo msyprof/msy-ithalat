@@ -1,0 +1,28 @@
+'use client';
+import { useState } from 'react';
+import ActionForm from '@/components/ActionForm';
+import { linkIptal, linkOlustur } from './imza-actions';
+type L = { id: string; url: string; mesaj: string; durum: string; mode: string; at: string; exp: string; acildi: string | null; gruplar: { name: string; models: string; docs: { id: string; name: string; ai: string; date: string | null }[] }[] };
+function Kopya({ t, label, p }: { t: string; label: string; p?: boolean }) {
+  const [m, setM] = useState(''); return <button type="button" className={'btn sm' + (p ? ' p' : '')} onClick={async () => { try { await navigator.clipboard.writeText(t); setM('Kopyalandı ✓'); } catch { setM('Kopyalanamadı'); } setTimeout(() => setM(''), 2500); }}>{m || label}</button>;
+}
+export default function ImzaPanel({ no, gec, gruplar, linkler }: { no: string; gec: boolean; gruplar: { key: string; name: string; models: string; imzali: boolean; bos: boolean }[]; linkler: L[] }) {
+  const [sel, setSel] = useState(() => gruplar.filter(g => !g.imzali && !g.bos).map(g => g.key));
+  if (!gruplar.length) return null;
+  const pdf = `/dosyalar/${encodeURIComponent(no)}/beyan/pdf?${sel.map(k => 'g=' + encodeURIComponent(k)).join('&')}`;
+  return (<section className="card no-print imzp"><h2>Fabrikaya gönder</h2>
+    <p className="sml" style={{ marginTop: 0 }}>{gec ? 'Fatura kesilmiş veya mal yüklenmiş. Bu yüzden imzalanacak yeni belge verilmez; link, fabrikadan önceden imzaladığı declaration’ı yüklemesini ister.' : 'Fabrika linki açar, belgeyi kendisi imzalayıp kaşeler ve geri yükler. İsterseniz aynı belgeyi PDF olarak indirip kendiniz gönderin. Tarihi, imzaladığı gün fabrika yazar.'}</p>
+    <ActionForm action={linkOlustur}>
+      <input type="hidden" name="no" value={no} />
+      <div className="imzg">{gruplar.map(g => <label key={g.key}><input type="checkbox" name="g" value={g.key} disabled={g.bos} checked={sel.includes(g.key)} onChange={e => setSel(e.target.checked ? [...sel, g.key] : sel.filter(x => x !== g.key))} /> <b>{g.name}</b> <span className="sml">{g.models}{g.imzali ? ' · imzalısı var' : ''}{g.bos ? ' · direktif listesi boş' : ''}</span></label>)}</div>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}><button className="btn p" disabled={!sel.length}>Fabrika linki oluştur</button>{!gec && (sel.length ? <a className="btn" href={pdf}>PDF indir ({sel.length} declaration)</a> : <button type="button" className="btn" disabled>PDF indir</button>)}</div>
+      {!gec && <p className="sml muted" style={{ marginBottom: 0 }}>Link ve PDF, kaydedilmiş taslaktan hazırlanır. Aşağıda değişiklik yaptıysanız önce “Taslağı kaydet”e basın; eski link eski hâliyle kalır.</p>}
+    </ActionForm>
+    {linkler.map(l => <div key={l.id} className="imzl">
+      <div><b>{l.at} tarihli link</b> <span className={'pill ' + (l.durum === 'aktif' ? 'ok' : 'n')}>{l.durum === 'aktif' ? `${l.exp} tarihine kadar açık` : l.durum === 'iptal' ? 'İptal edildi' : 'Süresi doldu'}</span> <span className="sml">{l.acildi ? `İlk açılış: ${l.acildi}` : 'Henüz açılmadı'}</span></div>
+      <ul>{l.gruplar.map(g => <li key={g.name + g.models}><b>{g.name}</b> <span className="sml">{g.models}</span> {g.docs.length ? g.docs.map(d => <span key={d.id}> <a href={`/belgeler/${d.id}`}>{d.name}</a> <span className="sml">{d.date ? `tarihi ${d.date}` : d.ai === 'hata' ? 'okunamadı, imzalı sayılmadı' : d.ai === 'okundu' ? 'tarihi okunamadı, imzalı sayılmadı' : 'okunuyor'}</span></span>) : <span className="pill w">Bekleniyor</span>}</li>)}</ul>
+      {l.durum === 'aktif' && <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}><Kopya t={l.mesaj} label="Mesajı kopyala (İngilizce + Çince)" p /><Kopya t={l.url} label="Yalnız linki kopyala" /><a className="btn sm" href={l.url} target="_blank" rel="noopener noreferrer">Fabrikanın göreceği sayfa</a>
+        <ActionForm action={linkIptal} confirm="Bu link iptal edilsin mi? Fabrika artık açamaz; gelen belgeler dosyada kalır."><input type="hidden" name="id" value={l.id} /><input type="hidden" name="no" value={no} /><button className="btn sm">İptal et</button></ActionForm></div>}
+    </div>)}
+  </section>);
+}

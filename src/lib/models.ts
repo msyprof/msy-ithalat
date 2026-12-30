@@ -32,13 +32,15 @@ export const readCovers = (d: Rec, m: string) => d.ai_status === 'okundu' && !!d
 export const assignedTo = (d: Rec, m: string) => (d.item_models ?? []).some((x: string) => sameModel(x, m));
 
 /** Sertifika gereken her kalem için hangi belge var? Belge, ya o kalem için yüklenmiştir ya da belgede o model yazıyordur. */
+/** Fabrika linkinden gelen belge, imza tarihi okunana veya siz onaylayana kadar imzalı sayılmaz (boş taslak geri yüklenmiş olabilir). */
+export const imzaBelirsiz = (d: Rec) => d.source === 'imza_linki' && !d.approved_at && !d.ai_data?.issue_date;
 export function modelSlots(items: Rec[], docs: Rec[]): ModelSlots[] {
   const live = docs.filter(d => !d.deleted_at); const out: ModelSlots[] = [];
   for (const i of items) {
     if (i.needs_cert === false || !bare(i.model) || out.some(x => sameModel(x.model, i.model))) continue;
     const m = String(i.model);
     const cell = (s: Slot): SlotCell => {
-      const list = live.filter(d => isSlot(d, s) && (assignedTo(d, m) || readCovers(d, m)));
+      const list = live.filter(d => isSlot(d, s) && !imzaBelirsiz(d) && (assignedTo(d, m) || readCovers(d, m)));
       const wait = (d: Rec) => d.ai_status === 'bekliyor' || d.ai_status === 'okunuyor';
       return { docs: list.map(d => ({ id: d.id, name: d.original_name, status: d.ai_status, mismatch: d.ai_status === 'okundu' && !readCovers(d, m) })),
         pending: !list.length && live.some(d => wait(d) && !(d.item_models ?? []).length && (isSlot(d, s) || (d.doc_type === 'ET' && !d.label_kind && (s === 'urun' || s === 'koli')))) };

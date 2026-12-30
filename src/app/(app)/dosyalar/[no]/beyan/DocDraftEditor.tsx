@@ -3,9 +3,9 @@ import { useMemo, useState } from 'react';
 import ActionForm from '@/components/ActionForm';
 import { saveDraft } from './actions';
 import { checkDates, dirName, trDate, type Draft } from '@/lib/declaration';
+import { initialFields, lines } from '@/lib/beyan-alan';
 
 type Win = { lo: string | null; hi: string | null; suggest: string | null };
-const lines = (s: string) => s.split('\n').map(x => x.trim()).filter(Boolean);
 
 export default function DocDraftEditor({ no, today, draft, window: w, saved, importer }: {
   no: string; today: string; draft: Draft; window: Win;
@@ -14,15 +14,7 @@ export default function DocDraftEditor({ no, today, draft, window: w, saved, imp
   const sf = saved?.fields ?? {};
   // Beyan imzalandığı gün tarihlenir: varsayılan bugün. Mal gemiye yüklendiyse yeni beyana yükleme öncesi tarih verilmez (geriye tarih atılmaz).
   const shipD = draft.dates.bl ?? draft.dates.etd;
-  const [v, setV] = useState({
-    manufacturer: sf.manufacturer ?? draft.manufacturer, address: sf.address ?? draft.address, productName: sf.productName ?? draft.productName,
-    brand: sf.brand ?? draft.brand, model: sf.model ?? draft.model, serial: sf.serial ?? '', year: sf.year ?? today.slice(0, 4),
-    directives: sf.directives ?? draft.lines.join('\n'),
-    standards: sf.standards ?? draft.standards.join('\n'),
-    basis: sf.basis ?? draft.basis.map(b => `${b.kind}: ${b.no}${b.issuer ? ' – ' + b.issuer : ''}${b.date ? ' (' + trDate(b.date) + ')' : ''}`).join('\n'),
-    place: sf.place ?? '', signName: sf.signName ?? draft.signName, signTitle: sf.signTitle ?? draft.signTitle, docNo: sf.docNo ?? `DoC-${(draft.models.length > 1 ? draft.productName : draft.model).toUpperCase().replace(/[^A-Z0-9]+/g, '-')}-${today.slice(0, 4)}`,
-    techFile: sf.techFile ?? '', v: '2',
-  });
+  const [v, setV] = useState(() => initialFields(draft, sf, today));
   const [date, setDate] = useState(shipD && today > shipD ? '' : saved?.date ?? today);
   const [imp, setImp] = useState({ unvan: 'MSY Professional', adres: '', tel: '', eposta: '', web: '', vergi: '', ...(importer ?? {}) });
   const set = (k: keyof typeof v) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setV({ ...v, [k]: e.target.value });

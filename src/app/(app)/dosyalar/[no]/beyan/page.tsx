@@ -5,8 +5,14 @@ import { sql } from '@/lib/db';
 import { loadFile } from '@/lib/files';
 import { customsPack } from '@/lib/customs-docs';
 import { todayIst } from '@/lib/domain';
+import { trDate } from '@/lib/declaration';
 import { PageHead } from '@/components/ui';
 import DocDraftEditor from './DocDraftEditor';
+import ImzaPanel from './ImzaPanel';
+import { gelenler, imzaUrl, type Istek } from '@/lib/imza';
+import { gecKaldi, mesaj } from '@/lib/imza-hazirla';
+
+const gun = (x: Date | string) => new Date(x).toLocaleDateString('tr-TR', { timeZone: 'Europe/Istanbul', day: '2-digit', month: '2-digit', year: 'numeric' });
 
 export default async function Page({ params, searchParams }: { params: Promise<{ no: string }>; searchParams: Promise<{ m?: string }> }) {
   await requireUser('dosya');
@@ -20,12 +26,17 @@ export default async function Page({ params, searchParams }: { params: Promise<{
   // Eski usulde (model bazında) kaydedilmiş taslaktan yalnızca elle yazılan bilgiler alınır; ürün adı ve mevzuat yeniden hazırlanır
   const old = rows.find(r => r.fields?.v !== '2')?.fields as Record<string, string> | undefined;
   const saved = own ? { date: own.doc_date as string | null, fields: own.fields as Record<string, string> } : old ? { date: null, fields: Object.fromEntries(['address', 'place', 'signName', 'signTitle', 'serial'].filter(k => old[k] && !(k.startsWith('sign') && /\(/.test(old.signName ?? '')) && !(k === 'signTitle' && !old.signName)).map(k => [k, old[k]])) } : null;
+  const istekler = await sql`select * from imza_istekleri where file_id = ${d.f.id} order by created_at desc limit 5` as unknown as (Istek & { created_at: Date; opened_at: Date | null })[];
+  const linkler = []; for (const i of istekler) { const g = await gelenler(i.id), url = imzaUrl(i.id), aktif = !i.revoked_at && new Date(i.expires_at) > new Date();
+    linkler.push({ id: i.id, url: aktif ? url : '', mesaj: aktif ? mesaj(i.mode, url, i.gruplar.map(x => x.name)) : '', durum: i.revoked_at ? 'iptal' : aktif ? 'aktif' : 'bitti', mode: i.mode, at: gun(i.created_at), exp: gun(i.expires_at), acildi: i.opened_at ? gun(i.opened_at) : null,
+      gruplar: i.gruplar.map(x => ({ name: x.name, models: x.models.join(', '), docs: (g[x.key] ?? []).map(y => ({ id: y.id, name: y.name, ai: y.ai, date: y.date ? trDate(y.date) : null })) })) }); }
   return (<>
     <PageHead title={<>Uygunluk beyanı taslakları <span style={{ fontWeight: 500, color: 'var(--mu)' }}>· {no}</span></>} sub="Aynı tür ürünün bütün modelleri tek beyanda toplanır. Taslağı üretici kontrol edip imzalar.">
       <Link className="btn" href={`/dosyalar/${no}?sekme=tse`}>← TSE / Gümrük belgeleri</Link></PageHead>
     {!cur ? <div className="card"><p className="muted">Bu dosyada sertifika gerektiren kalem yok.</p></div> : <>
       <nav className="tabs no-print" style={{ flexWrap: 'wrap', overflow: 'visible' }} data-wrap>{P.drafts.map(x => <Link key={x.draft.key} href={`/dosyalar/${no}/beyan?m=${encodeURIComponent(x.draft.models[0])}`} className={x === cur ? 'on' : ''}><b>{x.draft.productName}</b> <span className="sml">{x.model}</span> {x.optional ? <span className="pill n">Zorunlu değil</span> : !x.unsigned.length ? <span className="pill ok">İmzalı var</span> : <span className="pill w">İmzalı yok{x.unsigned.length < x.draft.models.length ? `: ${x.unsigned.join(', ')}` : ''}</span>}</Link>)}</nav>
       {cur.optional && <div className="amsg w no-print" style={{ maxWidth: 'none', marginTop: 0, marginBottom: 12 }}>Bu akülerin GTİP’i yalnızca pil tebliğine tabi. Türkiye’ye ithalatta uygunluk beyanı yerine <b>Çevre Uyum İzni</b> ve <b>akredite laboratuvar raporu</b> aranır. Beyan, üreticiden alınırsa dosyada bulunması yararlı bir AB belgesidir.</div>}
+      <ImzaPanel no={no} gec={gecKaldi(cur.draft, todayIst())} linkler={linkler} gruplar={P.drafts.filter(x => !x.optional).map(x => ({ key: x.draft.key, name: x.draft.productName, models: x.model, imzali: !x.unsigned.length, bos: !x.draft.lines.length }))} />
       <DocDraftEditor key={cur.draft.key} no={no} today={todayIst()} draft={cur.draft} window={cur.window} saved={saved}
         importer={(imp?.value as Record<string, string>) ?? null} />
     </>}

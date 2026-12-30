@@ -1,6 +1,6 @@
 // Sitenin yeniden kurulması için saklanması gereken gizli bilgilerin ADLARI (değerleri asla burada veya sistemde tutulmaz).
 export const KEYS: { k: string; what: string; where: string; critical?: boolean }[] = [
-  { k: 'BACKUP_KEY', what: 'Veritabanı yedeğini açar', where: 'GitHub → depo → Settings → Secrets and variables → Actions', critical: true },
+  { k: 'BACKUP_KEY', what: 'Veritabanı yedeğini açar', where: 'Sizin saklama yerinizde (kasa veya şifre yöneticisi). GitHub bu anahtarı kullanır ama değerini bir daha göstermez, oradan kopyalanamaz.', critical: true },
   { k: 'STORAGE_KEY', what: 'Belge dosyalarının şifresini açar (yedekte ve sistemde)', where: 'Netlify → msy-ithalat → Project configuration → Environment variables', critical: true },
   { k: 'DB_PASSWORD', what: 'Supabase veritabanı şifresi', where: 'Supabase → Project Settings → Database (yenisi verilebilir)' },
   { k: 'APP_DB_PASSWORD', what: 'Uygulamanın veritabanı kullanıcısının şifresi', where: 'Netlify ve GitHub Secrets (yenisi verilebilir)' },

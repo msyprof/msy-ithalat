@@ -67,7 +67,7 @@ export async function loadAll() {
     select
       (select coalesce(json_agg(x order by x.file_no desc), '[]') from (select f.*, s.short_name, s.name as supplier_name from import_files f join suppliers s on s.id = f.supplier_id) x) as files,
       (select coalesce(json_agg(i order by i.sort), '[]') from import_items i) as items,
-      (select coalesce(json_agg(d), '[]') from (select id, file_id, doc_type, original_name, uploaded_at, ai_status, ai_data, deleted_at, item_models, label_kind from documents where deleted_at is null) d) as docs,
+      (select coalesce(json_agg(d), '[]') from (select id, file_id, doc_type, original_name, uploaded_at, ai_status, ai_data, source, approved_at, deleted_at, item_models, label_kind from documents where deleted_at is null) d) as docs,
       (select coalesce(json_agg(p), '[]') from payments p) as pays,
       (select coalesce(json_agg(c), '[]') from check_decisions c) as decs,
       (select coalesce(json_agg(a), '[]') from (select d.id, d.original_name, d.ai_data, d.approved_at, f2.file_no, f2.supplier_id from documents d join import_files f2 on f2.id = d.file_id where d.doc_type = 'UB' and d.approved_at is not null and d.deleted_at is null and d.ai_data is not null order by d.approved_at desc) a) as approved,

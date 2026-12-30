@@ -169,3 +169,15 @@ textarea.fi{min-height:80px;width:100%}
 @media(max-width:640px){.mslots{grid-template-columns:minmax(0,1fr)!important}.mslots>[role=row]:first-child{display:none}.mslots>[role=row]{gap:6px}.mslots [data-head]::before{content:attr(data-head);display:block;font-size:12px;color:var(--mu)}}
 .rq .rn .mprior{display:flex;gap:8px;align-items:center;flex-wrap:wrap;flex-basis:100%;color:var(--ink);font-size:13px}.rq .rn .mprior span{font-size:13px;color:var(--ink)}
 .tabs[data-wrap] a{white-space:normal;max-width:100%}
+
+/* fabrikaya gönder paneli ve fabrikanın gördüğü sayfa */
+.imzp{margin-bottom:12px}.imzg{display:grid;gap:6px}.imzg label{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;cursor:pointer}
+.imzl{border-top:1px solid var(--ln);margin-top:14px;padding-top:12px}.imzl ul{margin:8px 0;padding-left:18px}.imzl a{overflow-wrap:anywhere}
+.imz{max-width:720px;margin:0 auto;padding:16px 16px 48px;font-size:16px}
+.imz header{display:flex;justify-content:space-between;gap:12px;padding-bottom:12px;border-bottom:3px solid var(--red);font-size:15px}
+.imz h1{font-size:25px;margin:22px 0 14px;text-wrap:balance}.imz h1 small{display:block;font-size:18px;font-weight:500;color:var(--mu);margin-top:6px}
+.imz [lang=zh]{color:var(--mu)}.imz .card{margin-bottom:12px}.imz .adim{padding-left:38px}.imz .adim li{margin:6px 0}.imz .adim span{display:block}
+.imz .bas{display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap}.imz .bas h2{margin:0}
+.imz summary{cursor:pointer;padding:8px 0}.imz details ul{margin:0 0 8px;padding-left:20px;font-size:14px}
+.imz .btn{min-height:44px;display:inline-flex;align-items:center}.imz .tus{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}.imz .dur{flex-basis:100%}.imz .dur:empty{display:none}
+.imz .gel{color:var(--ok);margin:6px 0;overflow-wrap:anywhere}.imz .uy{color:var(--wk);margin:6px 0}.imz .hat{color:var(--rk);margin:6px 0;flex-basis:100%}.imz footer{font-size:13px;color:var(--mu);margin-top:20px}.imz footer span{display:block}
