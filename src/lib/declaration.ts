@@ -63,10 +63,10 @@ export function buildDraft(f: AnyRec, group: AnyRec[], products: AnyRec[], docs:
   const manufacturer = sib.map(u => String(u.manufacturer)).sort((a, b) => b.length - a.length)[0] ?? makerName;
   const address = ref?.manufacturer_address || sib.find(u => u.manufacturer_address)?.manufacturer_address || '';
   const adr = address || ceD.concat(trD).find(c => c.manufacturer_address && sameCo(c.manufacturer, makerName))?.manufacturer_address || '';
-  const city = String(adr).match(/([A-Z][a-z]+)\s+City\b/i)?.[1], cn = /china|p\.?\s*r\.?\s*c/i.test(String(adr));
+  const city = String(adr).match(/([A-Z][a-z]+)\s+City\b/i)?.[1] ?? String(adr).match(/,\s*([A-Z]{3,})\s*,\s*[A-Z]+(?:\s+Province)?\s*,?\s*(?:P\.?\s*R\.?\s*)?China/i)?.[1], cn = /china|p\.?\s*r\.?\s*c/i.test(String(adr));
   const place = ref?.place_of_issue || sib.find(u => u.place_of_issue)?.place_of_issue || (city ? city[0].toUpperCase() + city.slice(1).toLowerCase() + (cn ? ', China' : '') : '');
   const techFile = ref?.tech_file_person || sib.find(u => u.tech_file_person)?.tech_file_person || '';
-  const sg0 = String(ref?.signatory || sib.find(u => u.signatory)?.signatory || ''), sign = sib.map(u => String(u.signatory ?? '')).filter(x => sg0 && companyKey(x).startsWith(companyKey(sg0))).sort((a, b) => b.length - a.length)[0] ?? sg0, sm = sign.match(/^(.*?)\s*[(,–-]\s*([^()]+?)\)?$/);
+  const sg0 = String(ref?.signatory || sib.find(u => u.signatory)?.signatory || ''), sign = sib.map(u => String(u.signatory ?? '')).filter(x => sg0 && companyKey(x).startsWith(companyKey(sg0))).sort((a, b) => b.length - a.length)[0] ?? sg0, sm = sign.replace(/[()]+/g, ', ').replace(/[\s,]+$/, '').match(/^(.*?)\s*(?:,|–|\s-\s)\s*(.+)$/);
 
   // Mevzuat: ürün türünün zorunluları + ürün kartında seçilenler ve belgelerdekiler; bu ürüne ait olmayanlar çıkarılır
   const delivered = !!f.is_historic || Number(f.status) >= 6;
@@ -123,7 +123,7 @@ export function buildDraft(f: AnyRec, group: AnyRec[], products: AnyRec[], docs:
     productName: name, manufacturer: String(manufacturer), address: String(adr), place: String(place), techFile: String(techFile),
     directives: dirs, lines: dirLines(dirs), standards, droppedDirs, droppedStds, partStd, basis, suggested, evidence, signedDocs, needsTechFile: dirs.some(d => dirKey(d) === '2006/42'),
     moduleA: type?.kind === 'machine' && type.key !== 'chainsaw' && dirs.some(d => dirKey(d) === '2023/1230'), notified: type?.key === 'chainsaw',
-    signName: sm ? sm[1].trim() : sign, signTitle: sm ? sm[2].split(/\s*[,;]\s*/).filter(x => x && !sameCo(x, manufacturer) && !companyKey(manufacturer).startsWith(companyKey(x) || '#') && !/^(co|ltd|inc)\.?/i.test(x)).join(', ') : '', dates,
+    signName: sm ? sm[1].trim() : sign, signTitle: sm ? sm[2].split(/\s*[,;]\s*/).filter(x => x && !sameCo(x, manufacturer) && !companyKey(manufacturer).startsWith(companyKey(x) || '#') && !/^(co|ltd|inc)\.?/i.test(x)).map(x => x.trim()).join(', ') : '', dates,
   };
 }
 export type Draft = ReturnType<typeof buildDraft>;
