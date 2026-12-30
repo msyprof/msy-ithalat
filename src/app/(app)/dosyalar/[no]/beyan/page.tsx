@@ -13,16 +13,19 @@ export default async function Page({ params, searchParams }: { params: Promise<{
   const { no } = await params; const sp = await searchParams;
   const d = await loadFile(no); if (!d) notFound();
   const P = await customsPack(d.f, d.items, d.docs, d.approvedCe, d.prodDirs);
-  const cur = P.drafts.find(x => x.model === sp.m) ?? P.drafts[0];
+  const cur = P.drafts.find(x => x.draft.models.includes(sp.m ?? '') || x.draft.key === sp.m) ?? P.drafts[0];
   const [imp] = await sql`select value from app_settings where key = 'ithalatci'`;
-  const saved = cur ? (await sql`select doc_date::text, fields from doc_drafts where file_id = ${d.f.id} and model = ${cur.model}`)[0] : null;
+  const rows = cur ? await sql`select model, doc_date::text, fields from doc_drafts where file_id = ${d.f.id} and model = any(${[cur.draft.key, ...cur.draft.models]}) order by updated_at desc` : [];
+  const own = rows.find(r => r.model === cur?.draft.key && r.fields?.v === '2');
+  // Eski usulde (model bazında) kaydedilmiş taslaktan yalnızca elle yazılan bilgiler alınır; ürün adı ve mevzuat yeniden hazırlanır
+  const old = rows.find(r => r.fields?.v !== '2')?.fields as Record<string, string> | undefined;
+  const saved = own ? { date: own.doc_date as string | null, fields: own.fields as Record<string, string> } : old ? { date: null, fields: Object.fromEntries(['address', 'place', 'signName', 'signTitle', 'serial'].filter(k => old[k] && !(k.startsWith('sign') && /\(/.test(old.signName ?? '')) && !(k === 'signTitle' && !old.signName)).map(k => [k, old[k]])) } : null;
   return (<>
-    <PageHead title={<>Uygunluk beyanı taslakları <span style={{ fontWeight: 500, color: 'var(--mu)' }}>· {no}</span></>} sub="Üreticiye imzalatılacak AB Uygunluk Beyanı (EU Declaration of Conformity) taslağı, dosyadaki sertifika, rapor ve sevkiyat tarihlerinden hazırlanır.">
+    <PageHead title={<>Uygunluk beyanı taslakları <span style={{ fontWeight: 500, color: 'var(--mu)' }}>· {no}</span></>} sub="Aynı tür ürünün bütün modelleri tek beyanda toplanır. Taslağı üretici kontrol edip imzalar.">
       <Link className="btn" href={`/dosyalar/${no}?sekme=tse`}>← TSE / Gümrük belgeleri</Link></PageHead>
     {!cur ? <div className="card"><p className="muted">Bu dosyada sertifika gerektiren kalem yok.</p></div> : <>
-      <nav className="tabs no-print">{P.drafts.map(x => <Link key={x.model} href={`/dosyalar/${no}/beyan?m=${encodeURIComponent(x.model)}`} className={x.model === cur.model ? 'on' : ''}>{x.model} {x.signed ? <span className="pill ok">İmzalı var</span> : <span className="pill w">Taslak</span>}</Link>)}</nav>
-      <DocDraftEditor key={cur.model} no={no} today={todayIst()} draft={cur.draft} window={cur.window} signed={cur.signed}
-        saved={saved ? { date: saved.doc_date as string | null, fields: saved.fields as Record<string, string> } : null}
+      <nav className="tabs no-print" style={{ flexWrap: 'wrap', overflow: 'visible' }} data-wrap>{P.drafts.map(x => <Link key={x.draft.key} href={`/dosyalar/${no}/beyan?m=${encodeURIComponent(x.draft.models[0])}`} className={x === cur ? 'on' : ''}><b>{x.draft.productName}</b> <span className="sml">{x.model}</span> {!x.unsigned.length ? <span className="pill ok">İmzalı var</span> : <span className="pill w">İmzalı yok{x.unsigned.length < x.draft.models.length ? `: ${x.unsigned.join(', ')}` : ''}</span>}</Link>)}</nav>
+      <DocDraftEditor key={cur.draft.key} no={no} today={todayIst()} draft={cur.draft} window={cur.window} saved={saved}
         importer={(imp?.value as Record<string, string>) ?? null} />
     </>}
   </>);

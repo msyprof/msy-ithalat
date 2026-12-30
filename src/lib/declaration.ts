@@ -1,6 +1,7 @@
 // Uygunluk Beyanı (EU Declaration of Conformity) taslağı ve belge tarihlerinin tutarlılık kontrolü.
 // Hem sunucuda hem tarayıcıda kullanılabilir (veritabanına bağlı değil).
 import { dirKey } from './directives';
+import { cleanStd, companyKey, DIR_ASK, excludedDirs, foreignStd, partial, productName, productType, requiredDirs, stdFam, supports } from './doc-rules';
 
 type AnyRec = Record<string, any>;
 import { coversModel } from './models';
@@ -12,9 +13,10 @@ const uniq = <T,>(a: T[], key: (x: T) => string = x => String(x)) => { const s =
 
 const DIR_NAMES: Record<string, [string, string]> = {
   '2006/42': ['Machinery Directive 2006/42/EC', 'Makine Emniyeti Yönetmeliği (2006/42/AT)'],
+  '2023/1230': ['Machinery Regulation (EU) 2023/1230', 'Makine Emniyeti Yönetmeliği (2023/1230/AB)'],
   '2014/30': ['Electromagnetic Compatibility Directive 2014/30/EU', 'Elektromanyetik Uyumluluk Yönetmeliği (2014/30/AB)'],
   '2014/35': ['Low Voltage Directive 2014/35/EU', 'Belirli Gerilim Sınırları İçin Tasarlanmış Elektrikli Teçhizat Yönetmeliği (2014/35/AB)'],
-  '2011/65': ['RoHS Directive 2011/65/EU and (EU) 2015/863', 'Elektrikli ve Elektronik Eşyalarda Bazı Zararlı Maddelerin Kullanımının Sınırlandırılması Yönetmeliği'],
+  '2011/65': ['RoHS Directive 2011/65/EU and (EU) 2015/863', 'Elektrikli ve Elektronik Eşyalarda Zararlı Madde Kısıtlaması – RoHS (2011/65/AB)'],
   '2000/14': ['Outdoor Noise Directive 2000/14/EC', 'Açık Alanda Kullanılan Teçhizat Gürültü Emisyonu Yönetmeliği (2000/14/AT)'],
   '2016/1628': ['Regulation (EU) 2016/1628 (non-road mobile machinery engines)', 'Yol Dışı Hareketli Makine Motorları Emisyon Tüzüğü ((AB) 2016/1628)'],
   '2023/1542': ['Batteries Regulation (EU) 2023/1542', 'Piller ve Atık Piller Tüzüğü ((AB) 2023/1542)'],
@@ -28,38 +30,94 @@ export const dirName = (d: string) => DIR_NAMES[dirKey(d)] ?? [d, d];
 export type DateRow = { label: string; status: 'ok' | 'warn' | 'bad'; note: string };
 export type DocDates = { pi: string | null; ci: string | null; pl: string | null; bl: string | null; etd: string | null; eta: string | null; certs: { name: string; issue: string | null; expiry: string | null }[] };
 
-/** Bir model için beyan taslağının verileri: üretici, ürün, direktifler, standartlar, dayanak belgeler ve tarih aralığı. */
-export function buildDraft(f: AnyRec, item: AnyRec, product: AnyRec | null, docs: AnyRec[], approvedUb: AnyRec[], prodDirs: string[], ai: { regulations?: string[]; standards?: { code: string }[] } | null = null) {
-  const m = String(item.model);
+/** Direktifin beyanda yazılacak hâli. Makine mevzuatı 20.01.2027'de değiştiği için geçiş döneminde ikisi de geçerlilik tarihiyle yazılır. */
+export function dirLines(dirs: string[]) {
+  const both = dirs.some(d => dirKey(d) === '2006/42') && dirs.some(d => dirKey(d) === '2023/1230');
+  return dirs.map(d => dirName(d)[0] + (!both ? '' : dirKey(d) === '2006/42' ? ' (until 19 January 2027)' : dirKey(d) === '2023/1230' ? ' (from 20 January 2027)' : ''));
+}
+export type Evidence = { dir: string; name: string; status: 'ok' | 'kismi' | 'yok' | 'teyit'; docs: string[]; missing: string[]; ask: string };
+export type SignedCheck = { id: string; name: string; models: string[]; issue: string | null; notes: string[] };
+
+/** Bir ürün grubu (aynı tür ürünün bütün modelleri) için beyan taslağının verileri. */
+export function buildDraft(f: AnyRec, group: AnyRec[], products: AnyRec[], docs: AnyRec[], approvedUb: AnyRec[], prodDirs: string[], ai: { regulations?: string[]; standards?: { code: string }[] } | null, today: string) {
+  const models = group.map(i => String(i.model)), descs = [...new Set(group.map(i => String(i.description ?? '').trim()).filter(Boolean))];
+  const any = (d: AnyRec) => models.some(m => covers(d.ai_data?.models_covered, m) || (d.item_models ?? []).some((x: string) => covers([x], m)));
   const of = (t: string) => docs.filter(d => d.doc_type === t && d.ai_data);
   const latest = (t: string) => of(t).sort((a, b) => String(b.uploaded_at).localeCompare(String(a.uploaded_at)))[0]?.ai_data ?? null;
-  const ce = of('CE').filter(d => covers(d.ai_data.models_covered, m));
-  const tr = of('TR').filter(d => covers(d.ai_data.models_covered, m));
-  const ubHere = of('UB').filter(d => covers(d.ai_data.models_covered, m));
-  const ref = approvedUb.find(a => covers(a.ai_data?.models_covered, m))?.ai_data ?? ubHere[0]?.ai_data ?? null;
+  const type = productType(descs[0]) ?? productType(products[0]?.description);
+  const ce = of('CE').filter(any), tr = of('TR').filter(any), ubHere = of('UB').filter(any);
+  // En çok bu ürüne özel beyan önce: toplu beyan (çok ürünlü) en sona
+  const names = (d: AnyRec) => String(d.ai_data?.product_name ?? '').split(/[;,\n]+/).filter(x => x.trim()).length;
+  const refs = [...approvedUb.filter(any), ...ubHere].sort((a, b) => names(a) - names(b) || (a.ai_data?.models_covered?.length ?? 0) - (b.ai_data?.models_covered?.length ?? 0));
+  const ref = refs[0]?.ai_data ?? null;
   const ceD = ce.map(d => d.ai_data), trD = tr.map(d => d.ai_data);
-  const manufacturer = ref?.manufacturer || ceD.find(c => c.manufacturer)?.manufacturer || ceD.find(c => c.holder)?.holder || f.supplier_name || '';
-  const address = ref?.manufacturer_address || '';
-  let dirs = uniq([...prodDirs, ...(ref?.directives ?? []), ...ceD.flatMap(c => c.directives ?? []), ...trD.flatMap(c => c.directives ?? [])].map(String), dirKey);
-  // Standartlar: onaylı beyandaki yazılış (yıl/değişiklik dâhil) öncelikli, sonra sertifika ve test raporları
-  const stdFam = (s: string) => s.toUpperCase().replace(/\s+/g, '').split(':')[0];
-  let standards = uniq([...(ref?.standards ?? []), ...ceD.flatMap(c => c.standards ?? []), ...trD.flatMap(c => c.standards ?? [])].map(String), stdFam);
+
+  // Üretici: belgedeki ad; aynı firmanın dosyadaki başka beyanı varsa tam unvan, adres ve imza yetkilisi oradan
+  const allUb = [...approvedUb, ...of('UB')].map(d => d.ai_data).filter(Boolean);
+  const sameCo = (a: unknown, b: unknown) => { const x = companyKey(a), y = companyKey(b); return !!x && x === y; };
+  const sib0 = allUb.find(u => sameCo(u.manufacturer, f.supplier_name));
+  const makerName = ref?.manufacturer || ceD.find(c => c.manufacturer)?.manufacturer || ceD.find(c => c.holder)?.holder || sib0?.manufacturer || trD.find(c => c.manufacturer)?.manufacturer || f.supplier_name || '';
+  const sib = allUb.filter(u => sameCo(u.manufacturer, makerName));
+  const manufacturer = sib.map(u => String(u.manufacturer)).sort((a, b) => b.length - a.length)[0] ?? makerName;
+  const address = ref?.manufacturer_address || sib.find(u => u.manufacturer_address)?.manufacturer_address || '';
+  const sg0 = String(ref?.signatory || sib.find(u => u.signatory)?.signatory || ''), sign = sib.map(u => String(u.signatory ?? '')).filter(x => sg0 && companyKey(x).startsWith(companyKey(sg0))).sort((a, b) => b.length - a.length)[0] ?? sg0, sm = sign.match(/^(.*?)\s*[(,–-]\s*([^()]+?)\)?$/);
+
+  // Mevzuat: ürün türünün zorunluları + ürün kartında seçilenler ve belgelerdekiler; bu ürüne ait olmayanlar çıkarılır
+  const delivered = !!f.is_historic || Number(f.status) >= 6;
+  const need = requiredDirs(type, today, iso(f.eta), delivered), ex = excludedDirs(type);
+  const fromDocs = [...prodDirs, ...refs.flatMap(r => r.ai_data?.directives ?? []), ...ceD.flatMap(c => c.directives ?? []), ...trD.flatMap(c => c.directives ?? [])].map(String).filter(d => !(need.some(n => dirKey(n) === '2023/1230') && !need.some(n => dirKey(n) === '2006/42') && dirKey(d) === '2006/42'));
+  let dirs = uniq([...need, ...fromDocs], dirKey).filter(d => !ex.includes(dirKey(d)));
+  const droppedDirs = uniq(fromDocs, dirKey).filter(d => ex.includes(dirKey(d)));
+  // Standartlar önce bu ürüne özel belgelerden; toplu beyandan yalnızca özel belgelerde hiç karşılığı olmayan konular (ör. makine güvenliği) tamamlanır
+  const stdOf = (l: AnyRec[]) => l.flatMap(x => x.standards ?? []).map((x: unknown) => cleanStd(String(x)));
+  const ownStd = stdOf([...refs.filter(r => names(r) <= 1).map(r => r.ai_data), ...ceD, ...trD]).filter(x => !foreignStd(x, type));
+  const topic = (x: string) => ['2006/42', '2014/30', '2011/65', '2023/1542'].find(k => supports({ standards: [x] }, k)) ?? stdFam(x), done = new Set(ownStd.map(topic));
+  const srcStd = uniq([...ownStd, ...stdOf([...ceD, ...trD]), ...stdOf(refs.map(r => r.ai_data)).filter(x => foreignStd(x, type) || !done.has(topic(x)))], stdFam);
+  const mains = (x: string) => !!type?.cordless && /61000-3-/.test(stdFam(x));   // şebeke akımı standardı akülü alete yazılmaz
+  let standards = srcStd.filter(x => !foreignStd(x, type) && !mains(x)); const droppedStds = srcStd.filter(x => foreignStd(x, type) || mains(x));
   // Dosyada dayanak yoksa GTİP araştırmasının (yapay zekâ) önerdiği yönetmelik ve standartlar kullanılır; ekranda belirtilir
   let suggested = false;
   if (!dirs.length && ai?.regulations?.length) { dirs = ai.regulations.map(r => (r.match(/\(?(?:AB|EU|EC)\)?\s*\d{4}\/\d{1,4}|\d{4}\/\d{1,4}\/(?:AT|AB|EC|EU)/i)?.[0] ?? r)); suggested = true; }
-  if (!standards.length && ai?.standards?.length) { standards = ai.standards.map(x => x.code); suggested = true; }
+  if (!standards.length && ai?.standards?.length) { standards = ai.standards.map(x => x.code).filter(x => !foreignStd(x, type)); suggested = true; }
+
+  // Her direktif için dosyada sertifika / test raporu var mı? (Beyanın kendisi kanıt sayılmaz.)
+  const evidence: Evidence[] = dirs.map(d => {
+    if (dirKey(d) === '2023/1230') { const has = [...ce, ...tr].filter(x => (x.ai_data.directives ?? []).some((y: string) => dirKey(String(y)) === '2023/1230')); return { dir: d, name: dirName(d)[1], status: has.length ? 'ok' : 'teyit', docs: has.map(x => x.original_name), missing: [], ask: DIR_ASK['2023/1230'] }; }
+    const full = [...ce, ...tr].filter(x => supports(x.ai_data, d) === 'tam'), part = [...ce, ...tr].filter(x => supports(x.ai_data, d) === 'kismi');
+    const cov = (l: AnyRec[], m: string) => l.some(x => covers(x.ai_data.models_covered, m) || (x.item_models ?? []).some((y: string) => covers([y], m)));
+    const missing = models.filter(m => !cov(full, m));
+    return { dir: d, name: dirName(d)[1], status: !missing.length ? 'ok' : part.length || missing.length < models.length ? 'kismi' : 'yok', docs: [...full, ...part].map(x => x.original_name as string), missing, ask: DIR_ASK[dirKey(d)] ?? 'Dayanak belgeyi tedarikçiden isteyin.' };
+  });
+  const partStd = uniq(trD.flatMap(c => c.standards ?? []).map(x => cleanStd(String(x)))).filter(partial);
+
+  // Dosyadaki imzalı beyanlar bu gruba yetiyor mu?
+  const ship = iso(latest('BL')?.shipped_on_board_date) ?? iso(latest('BL')?.date) ?? iso(f.etd);
+  const signedDocs: SignedCheck[] = ubHere.map(d => {
+    const u = d.ai_data, have = (u.directives ?? []).map((x: string) => dirKey(String(x))), notes: string[] = [];
+    const lack = need.filter(n => dirKey(n) !== '2023/1230' && !have.includes(dirKey(n)));
+    if (lack.length) notes.push(`Yazmayan zorunlu mevzuat: ${lack.map(x => dirName(x)[1]).join(', ')}.`);
+    if (need.some(n => dirKey(n) === '2023/1230') && !have.includes('2023/1230')) notes.push('Yeni makine yönetmeliği (2023/1230) yazmıyor. Mal 20.01.2027’den sonra piyasaya sunulacaksa güncel beyan gerekir.');
+    if (names(d) > 1) notes.push('Toplu beyan: farklı ürün türleri tek belgede. Her ürün grubu için ayrı beyan isteyin.');
+    const extra = (u.standards ?? []).map(String).filter((x: string) => foreignStd(x, type)); if (extra.length && names(d) <= 1) notes.push(`Bu ürüne ait olmayan standart: ${extra.map(cleanStd).join(', ')}.`);
+    const di = iso(u.issue_date); if (!di) notes.push('Tarih okunamadı.'); else if (ship && di > ship) notes.push(`Tarihi (${trDate(di)}) gemiye yüklemeden (${trDate(ship)}) sonra.`);
+    return { id: d.id, name: d.original_name, models: models.filter(m => covers(u.models_covered, m) || (d.item_models ?? []).some((x: string) => covers([x], m))), issue: di, notes };
+  });
+
   const basis = [
     ...ce.map(d => ({ kind: 'Sertifika', no: d.ai_data.cert_no ?? '', issuer: d.ai_data.issuer ?? '', date: iso(d.ai_data.issue_date), expiry: iso(d.ai_data.expiry_date) })),
-    ...tr.map(d => ({ kind: `Test raporu${d.ai_data.cert_kind ? ' (' + d.ai_data.cert_kind + ')' : ''}`, no: d.ai_data.report_no ?? '', issuer: d.ai_data.issuer_lab ?? '', date: iso(d.ai_data.issue_date), expiry: null as string | null })),
+    ...tr.map(d => ({ kind: `Test raporu${d.ai_data.cert_kind && d.ai_data.cert_kind !== 'Other' ? ' (' + d.ai_data.cert_kind + ')' : ''}`, no: d.ai_data.report_no ?? '', issuer: d.ai_data.issuer_lab ?? '', date: iso(d.ai_data.issue_date), expiry: null as string | null })),
   ];
   const ci = latest('CI'), pl = latest('PL'), bl = latest('BL'), pi = latest('PI');
   const dates: DocDates = { pi: iso(pi?.date) ?? iso(f.pi_date), ci: iso(ci?.date), pl: iso(pl?.date), bl: iso(bl?.shipped_on_board_date) ?? iso(bl?.date), etd: iso(f.etd), eta: iso(f.eta),
     certs: basis.map(b => ({ name: `${b.kind} ${b.no}`.trim(), issue: b.date, expiry: b.expiry })) };
+  const name = productName(descs, type, [...refs.map(r => r.ai_data?.product_name), ...ceD.map(c => c.product_name), ...trD.map(c => c.product_name)].filter(Boolean), models);
   return {
-    model: m, description: String(product?.description ?? item.description ?? ''), brand: String(product?.brand ?? ref?.brand ?? ceD.find(c => c.brand)?.brand ?? ''),
-    productName: String(ref?.product_name ?? ceD.find(c => c.product_name)?.product_name ?? item.description ?? ''),
-    gtip: String(item.gtip ?? product?.gtip ?? ''), manufacturer: String(manufacturer), address: String(address),
-    directives: dirs, standards, basis, suggested, refDoc: ref ? { signatory: ref.signatory ?? '', doc_no: ref.doc_no ?? '', issue: iso(ref.issue_date) } : null, dates,
+    key: models.join('+').slice(0, 100), models, model: models.join(', '), typeKey: type?.key ?? null, kind: type?.kind ?? null,
+    brand: String(products.find(p => p.brand)?.brand ?? ref?.brand ?? ceD.find(c => c.brand)?.brand ?? sib.find(u => u.brand)?.brand ?? ''),
+    productName: name, manufacturer: String(manufacturer), address: String(address),
+    directives: dirs, standards, droppedDirs, droppedStds, partStd, basis, suggested, evidence, signedDocs, needsTechFile: dirs.some(d => dirKey(d) === '2006/42'),
+    moduleA: type?.kind === 'machine' && type.key !== 'chainsaw' && dirs.some(d => dirKey(d) === '2023/1230'), notified: type?.key === 'chainsaw',
+    signName: sm ? sm[1] : sign, signTitle: sm ? sm[2] : '', dates,
   };
 }
 export type Draft = ReturnType<typeof buildDraft>;
@@ -82,6 +140,7 @@ export function checkDates(d: DocDates, docDate: string | null, today: string): 
     out.push(lateCert.length ? { label: 'Beyan ↔ sertifika / test raporu', status: 'bad', note: `Beyan tarihi (${trDate(docDate)}) dayandığı belgeden önce olamaz: ${lateCert.map(c => `${c.name} ${trDate(c.issue)}`).join(', ')}.` }
       : { label: 'Beyan ↔ sertifika / test raporu', status: d.certs.some(c => c.issue) ? 'ok' : 'warn', note: d.certs.some(c => c.issue) ? 'Beyan, dayandığı sertifika ve raporlardan sonra tarihli.' : 'Dosyada tarihli sertifika veya test raporu yok; beyanın dayanağını ekleyin.' });
     out.push(!ship ? { label: 'Beyan ↔ gemiye yükleme', status: 'warn', note: 'Konşimento veya ETD girilmemiş; beyan tarihi yüklemeden önce olmalı.' }
+      : docDate > ship && docDate === today ? { label: 'Beyan ↔ gemiye yükleme', status: 'warn', note: `Beyan bugünün gerçek tarihini taşıyor; mal ${trDate(ship)} tarihinde yüklenmişti. Denetimde yükleme öncesi imzalı beyan istenebilir; ikisini birlikte sunun ve müşavirinize danışın.` }
       : docDate > ship ? { label: 'Beyan ↔ gemiye yükleme', status: 'bad', note: `Beyan tarihi (${trDate(docDate)}) ${shipName} tarihinden (${trDate(ship)}) sonra. Ürün gemiye binmeden önce beyan düzenlenmiş olmalı; ithalat denetiminde (TAREKS/TSE) sorun çıkar.` }
       : { label: 'Beyan ↔ gemiye yükleme', status: 'ok', note: `Beyan, ${shipName} tarihinden (${trDate(ship)}) önce veya aynı gün.` });
     if (d.ci) out.push(docDate > d.ci ? { label: 'Beyan ↔ fatura', status: 'warn', note: `Beyan tarihi faturadan (${trDate(d.ci)}) sonra. Faturalanan malın beyanı fatura tarihinde hazır olmalı; fatura tarihine veya öncesine çekin.` } : { label: 'Beyan ↔ fatura', status: 'ok', note: `Beyan fatura tarihinden (${trDate(d.ci)}) önce veya aynı gün.` });

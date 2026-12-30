@@ -168,3 +168,4 @@ textarea.fi{min-height:80px;width:100%}
 .rq.w{grid-template-columns:28px minmax(0,1fr)}.rq.w>em{align-self:start}.rq .rt{display:flex;gap:8px 16px;justify-content:space-between;align-items:flex-start;flex-wrap:wrap}.rq details{margin-top:8px}.rq summary{cursor:pointer;font-size:13px}
 @media(max-width:640px){.mslots{grid-template-columns:minmax(0,1fr)!important}.mslots>[role=row]:first-child{display:none}.mslots>[role=row]{gap:6px}.mslots [data-head]::before{content:attr(data-head);display:block;font-size:12px;color:var(--mu)}}
 .rq .rn .mprior{display:flex;gap:8px;align-items:center;flex-wrap:wrap;flex-basis:100%;color:var(--ink);font-size:13px}.rq .rn .mprior span{font-size:13px;color:var(--ink)}
+.tabs[data-wrap] a{white-space:normal;max-width:100%}

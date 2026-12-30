@@ -5,7 +5,8 @@ import { ugdFor, dutyFor } from './feasibility';
 import { measuresFor } from './measures';
 import { ceCoverage } from './doccompare';
 import { modelSlots, slotMissing } from './models';
-import { buildDraft, checkDates, dateWindow, type DateRow } from './declaration';
+import { groupKey } from './doc-rules';
+import { buildDraft, checkDates, dateWindow, normModel, type DateRow } from './declaration';
 import { todayIst, num } from './domain';
 
 type AnyRec = Record<string, any>;
@@ -21,7 +22,7 @@ export async function customsPack(f: AnyRec, items: AnyRec[], docs: AnyRec[], ap
     const u = await ugdFor(c).catch(() => null); const d = await dutyFor(c).catch(() => null); const m = await measuresFor(c).catch(() => null);
     per[c] = { tareks: (u?.hits ?? []).map(h => `ÜGD ${h.teblig}${h.ek ? ' ' + h.ek : ''}`), igv: num(d?.igv?.pct), dmp: !!(m?.damping.length || m?.korunma.length), goz: m?.gozetim ?? [] };
   }
-  const tareksModels = items.filter(i => per[String(i.gtip ?? '').replace(/\D/g, '')]?.tareks.length).map(i => String(i.model));
+  const tareksModels = [...new Set(items.filter(i => per[String(i.gtip ?? '').replace(/\D/g, '')]?.tareks.length).map(i => String(i.model)))];
   const needTareks = tareksModels.length > 0;
   const needOrigin = Object.values(per).some(p => p.igv > 0 || p.dmp);
   const gozItems = items.filter(i => per[String(i.gtip ?? '').replace(/\D/g, '')]?.goz.length);
@@ -33,18 +34,24 @@ export async function customsPack(f: AnyRec, items: AnyRec[], docs: AnyRec[], ap
   const products = await sql`select model, description, brand, gtip, required_directives from products where upper(model) = any(${items.map(i => String(i.model).toUpperCase())})`;
   const obl: Record<string, AnyRec> = {};
   for (const c of codes) { const [o] = await sql`select extra from gtip_obligations where code = ${c} and extra is not null order by created_at desc limit 1`; if (o) obl[c] = o.extra; }
-  const drafts = cov.map(c => {
-    const it = items.find(i => String(i.model) === c.model)!; const p = products.find(x => String(x.model).toUpperCase() === c.model.toUpperCase()) ?? null;
-    const dr = buildDraft(f, it, p, live, approvedUb, prodDirs[c.model.toUpperCase().replace(/[\s_]/g, '').replace(/^MSY-?(?=[0-9A-Z])/, '')] ?? (p?.required_directives ?? []), obl[String(it.gtip ?? p?.gtip ?? '').replace(/\D/g, '')] ?? null);
-    return { model: c.model, signed: c.doc, draft: dr, window: dateWindow(dr.dates) };
+  const today = todayIst();
+  // Aynı tür ürünün bütün modelleri tek beyanda toplanır (ör. Cordless Drill: 7116, 7113, 7118)
+  const groups = new Map<string, AnyRec[]>();
+  for (const c of cov) { const it = items.find(i => String(i.model) === c.model)!; const p = products.find(x => String(x.model).toUpperCase() === c.model.toUpperCase()); const k = groupKey(it.description || p?.description, c.model); groups.set(k, [...(groups.get(k) ?? []), it]); }
+  const drafts = [...groups.values()].map(g => {
+    const ps = g.map(i => products.find(x => String(x.model).toUpperCase() === String(i.model).toUpperCase())).filter(Boolean) as AnyRec[];
+    const pd = [...new Set(g.flatMap(i => prodDirs[normModel(i.model)] ?? []).concat(ps.flatMap(p => p.required_directives ?? [])))];
+    const ai = g.map(i => obl[String(i.gtip ?? '').replace(/\D/g, '')]).find(Boolean) ?? ps.map(p => obl[String(p.gtip ?? '').replace(/\D/g, '')]).find(Boolean) ?? null;
+    const dr = buildDraft(f, g, ps, live, approvedUb, pd, ai, today);
+    const unsigned = cov.filter(c => dr.models.includes(c.model) && !c.doc).map(c => c.model);
+    return { model: dr.model, unsigned, draft: dr, window: dateWindow(dr.dates) };
   });
   const allDates = drafts[0]?.draft.dates ?? null;
-  const today = todayIst();
   const dateRows: DateRow[] = allDates ? checkDates(allDates, null, today) : [];
 
   const has = (t: string) => by(t).length > 0;
   const st = (ok: boolean): Step['status'] => ok ? 'var' : 'eksik';
-  const ubAll = drafts.length > 0 && drafts.every(d => d.signed);
+  const ubAll = drafts.length > 0 && drafts.every(d => !d.unsigned.length);
   const fob = ['FOB', 'EXW'].includes(String(f.incoterm ?? 'FOB'));
   const insBuyer = ['FOB', 'EXW', 'CFR'].includes(String(f.incoterm ?? 'FOB'));
   const href = (x: string) => `/dosyalar/${f.file_no}${x}`;
@@ -52,8 +59,8 @@ export async function customsPack(f: AnyRec, items: AnyRec[], docs: AnyRec[], ap
   const tse: Step[] = needTareks ? [
     { no: 1, title: 'Ticari fatura (Commercial Invoice)', why: 'TAREKS başvurusuna eklenir; ürün, adet ve değer bilgisi buradan alınır.', status: st(has('CI')), docs: by('CI') },
     { no: 2, title: 'Konşimento (Bill of Lading)', why: 'Malın gemiye yüklendiğini ve varış bilgisini gösterir.', status: st(has('BL')), docs: by('BL') },
-    { no: 3, title: 'AB Uygunluk Beyanı (her model için, üretici imzalı)', why: 'TSE denetiminde ilk bakılan belge. Tarihi gemiye yüklemeden önce olmalı.', status: ubAll ? 'var' : 'hazirlanir', docs: by('UB'),
-      action: { label: 'Taslakları aç', href: href('/beyan') }, note: ubAll ? undefined : `İmzalı beyanı olmayan model: ${drafts.filter(d => !d.signed).map(d => d.model).join(', ')}. Sistem taslak hazırlar; üreticiye imzalatıp yükleyin.` },
+    { no: 3, title: 'AB Uygunluk Beyanı (her ürün grubu için, üretici imzalı)', why: 'TSE denetiminde ilk bakılan belge. Tarihi gemiye yüklemeden önce olmalı.', status: ubAll ? 'var' : 'hazirlanir', docs: by('UB'),
+      action: { label: 'Taslakları aç', href: href('/beyan') }, note: ubAll ? undefined : `İmzalı beyanı olmayan model: ${drafts.flatMap(d => d.unsigned).join(', ')}. Sistem taslak hazırlar; üreticiye imzalatıp yükleyin.` },
     { no: 4, title: 'CE sertifikası ve test raporları', why: 'Beyanın dayanağı (EMC, makine, LVD, RoHS vb. raporlar).', status: st(has('CE') || has('TR')), docs: [...by('CE'), ...by('TR')], note: noCe.length && has('CE') ? `CE belgesi olmayan kalem: ${noCe.join(', ')}` : undefined },
     { no: 5, title: 'Ürün ve koli etiketi fotoğrafları', why: 'CE işareti, ithalatçı unvanı ve adresi, model ve seri/parti bilgisi görünmeli.', status: st(has('ET')), docs: by('ET'), note: noLabel.length && has('ET') ? `Ürün veya koli etiketi eksik kalem: ${noLabel.join(', ')}` : undefined },
     { no: 6, title: 'Türkçe kullanım kılavuzu ve garanti belgesi (gerekiyorsa)', why: 'Ürün güvenliği denetiminde istenebilir. Gerekip gerekmediği “Gümrük ve GTİP → tabi olduğu belgeler”de ürün bazında yazar.', status: 'kontrol', docs: [] },
