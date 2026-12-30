@@ -7,7 +7,7 @@ import { descKey, similarKey } from '@/lib/models';
 import type { GtipCheck } from '@/lib/gtip';
 
 export type ItemRow = { model: string; description: string; qty: string; unit_price: string; gtip: string; unit_weight_kg: string; needs_cert?: boolean };
-type Prod = { model: string; description: string; gtip: string | null; unit_weight_kg: string | null; brand?: string | null; specs?: string | null; gtip_ok?: boolean };
+export type Prod = { model: string; description: string; gtip: string | null; unit_weight_kg: string | null; brand?: string | null; specs?: string | null; gtip_ok?: boolean };
 const dg = (x: unknown) => String(x ?? '').replace(/\D/g, '');
 type Row = ItemRow & { k: number };
 const dotted = (c: string) => { const d = dg(c); return d.length === 12 ? d.replace(/^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})$/, '$1.$2.$3.$4.$5') : c; };
@@ -16,7 +16,7 @@ const blank: ItemRow = { model: '', description: '', qty: '', unit_price: '', gt
 const looksSpare = (t: string) => /spare|parts?\b|yedek|par[çc]a|accessor|aksesuar/i.test(t);
 const n = (v: string) => parseNum(v) || 0;
 
-export default function ItemsEditor({ initial, products }: { initial?: ItemRow[]; products: Prod[] }) {
+export default function ItemsEditor({ initial, products, autoAll }: { initial?: ItemRow[]; products: Prod[]; autoAll?: boolean }) {
   // Her satırın kalıcı bir anahtarı var: satır silinince diğerlerinin GTİP sonucu kaybolmaz, yapay zekâ yeniden çalışmaz.
   const [rows, setRows] = useState<Row[]>(() => (initial?.length ? initial : [blank]).map((r, k) => ({ ...r, k })));
   const nextK = useRef(rows.length);
@@ -72,6 +72,13 @@ export default function ItemsEditor({ initial, products }: { initial?: ItemRow[]
       for (const x of now) if (x.k !== id && g[x.k]?.res === 'bekle' && key(x) === k) n[x.k] = code ? { open: false, res: 'ayni', code: dg(code), from: r.model, key: k } : { open: false, key: k }; return n; });
   };
   const rowsRef = useRef(rows), gtRef = useRef(gt); useEffect(() => { rowsRef.current = rows; gtRef.current = gt; });
+  // Proformadan dolan satırlar sırayla kontrol edilir: aynı ürün önce bulunsun ki diğerleri kodu ondan alsın.
+  const seen = useRef(new Set<string>());
+  useEffect(() => {
+    if (!autoAll || rows.some(r => gt[r.k]?.busy)) return;
+    const r = rows.find(x => x.model.trim() && x.description.trim() && !status(x) && !seen.current.has(x.k + key(x))); if (!r) return;
+    const t = setTimeout(() => { seen.current.add(r.k + key(r)); autoCheck(r.k); }, 60); return () => clearTimeout(t);
+  }); // eslint-disable-line react-hooks/exhaustive-deps
   const busy = rows.filter(r => gt[r.k]?.busy).length;
   const total = rows.reduce((s, r) => s + n(r.qty) * n(r.unit_price), 0);
   const kg = rows.reduce((s, r) => s + n(r.qty) * n(r.unit_weight_kg), 0);

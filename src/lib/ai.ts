@@ -22,11 +22,21 @@ const PROMPTS: Record<string, string> = {
   BD: `This is a bank payment slip / SWIFT message (MT103) for an import payment. Extract: {"payment_date","amount","currency","sender","beneficiary","beneficiary_bank","reference","invoice_ref"}.`,
   CE: `This is a CE certificate issued by a test / certification body (e.g. Certificate of Conformity, Attestation of Conformity, Verification of Compliance). Extract: {"cert_kind":"Certificate","cert_no","issuer","holder","manufacturer","product_name","brand","models_covered": string[] (every model number separately, one per element),"directives": string[],"standards": string[] (exactly as printed),"issue_date","expiry_date","report_refs": string[] (test report numbers referred to)}.`,
   UB: `This is an EU / EC Declaration of Conformity (DoC) signed by the manufacturer. Extract: {"cert_kind":"DoC","manufacturer","manufacturer_address","product_name","brand","production_year","serial_no","models_covered": string[],"directives": string[],"standards": string[] (exactly as printed, including year/amendment e.g. \"EN 62841-1:2015+A11:2022\"),"issue_date","signatory","doc_no": string|null (declaration reference number),"report_refs": string[] (test report / certificate numbers referred to)}.`,
-  TR: `This is a product test report or certificate (EMC / Machinery / LVD / RoHS etc.). Extract: {"cert_kind": one of "EMC","MD","LVD","RoHS","Battery","Other","report_no","issuer_lab","applicant","manufacturer","product_name","models_covered": string[],"standards": string[],"directives": string[],"issue_date","result": "pass"|"fail"|null}.`,
+  TR: `This is a product test report or certificate (EMC / Machinery / LVD / RoHS etc.). Extract: {"cert_kind": one of "EMC","MD","LVD","RoHS","Battery","Other","report_no","issuer_lab","applicant","manufacturer","product_name","models_covered": string[],"standards": string[],"directives": string[],"issue_date","expiry_date" (only if printed),"result": "pass"|"fail"|null}.`,
   ET: `This is a photo of a product label or carton label of a power tool imported into Türkiye. Extract: {"label_type":"urun"|"koli","brand","model" (model number exactly as printed on the label, e.g. "MSY 8520S"; null if not visible),"product_name","voltage","power_or_speed","ce_mark": boolean,"weee_mark": boolean,"importer_info": boolean (name/address of the Turkish importer visible),"manufacturer_info": boolean,"batch_or_serial": boolean,"made_in","turkish_text": boolean,"qty_in_carton": number|null,"gross_weight_kg": number|null,"carton_no": string|null}.`,
 };
 export const aiSupportsType = (t: string) => t in PROMPTS;
 export const aiSupportsMime = (m: string) => /^(application\/pdf|image\/(jpeg|png|webp))$/.test(m) || m.includes('spreadsheetml');
+
+/** Test raporları 50-100 sayfa olabilir; model, standart, tarih ve sonuç ilk sayfalardadır. Yalnızca onlar okutulur (hız ve maliyet). */
+async function firstPages(buf: Buffer, max: number): Promise<Buffer> {
+  try {
+    const { PDFDocument } = await import('pdf-lib');
+    const src = await PDFDocument.load(buf, { updateMetadata: false }); if (src.getPageCount() <= max) return buf;
+    const out = await PDFDocument.create(); for (const p of await out.copyPages(src, Array.from({ length: max }, (_, i) => i))) out.addPage(p);
+    return Buffer.from(await out.save());
+  } catch { return buf; }   // şifreli/bozuk PDF: olduğu gibi gönder
+}
 
 async function asContent(buf: Buffer, mime: string) {
   if (mime === 'application/pdf') return [{ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: buf.toString('base64') } }];
@@ -61,6 +71,7 @@ export async function extract(docType: string, buf: Buffer, mime: string): Promi
   if (p === 'yok') throw new Error('Yapay zekâ anahtarı (ANTHROPIC_API_KEY) henüz tanımlı değil');
   const prompt = PROMPTS[docType];
   if (!prompt) throw new Error('Bu belge türü için yapay zekâ okuması tanımlı değil');
+  if (docType === 'TR' && mime === 'application/pdf') buf = await firstPages(buf, 15);
   const { text, model } = await callClaude([...await asContent(buf, mime), { type: 'text', text: prompt + '\n' + COMMON }],
     'You extract data from import/trade documents for an import management system. Be exact; never invent values.', 4000, { feature: 'belge' });
   return { data: parseJson(text), model };

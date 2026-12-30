@@ -13,16 +13,26 @@ function modelRow(doc: string, written: string[], models: string[], assigned: st
   return { doc, label, status: 'bad', note: `Belgede yazan model (${w.join(', ')}) bu dosyadaki kalemlerin hiçbiri değil. Başka ürünün belgesi olabilir.` };
 }
 
-export function checkCertificate(cert: AnyRec, models: string[], supplierName: string, todayIso: string, opts: { skipModels?: boolean; doc?: string; skipDirs?: boolean; assigned?: string[] } = {}): CItem[] {
+export function checkCertificate(cert: AnyRec, models: string[], supplierName: string, todayIso: string, opts: { skipModels?: boolean; doc?: string; skipDirs?: boolean; assigned?: string[]; until?: string | null; closed?: boolean } = {}): CItem[] {
   const out: CItem[] = []; const doc = opts.doc ?? cert.cert_kind ?? 'Sertifika';
   // Her belge yalnızca kendi kalemini kapsar; başka kalemlerin bu belgede geçmemesi sorun değildir. Belgesi olmayan kalemler ayrıca listelenir.
   if (!opts.skipModels) out.push(modelRow(doc, cert.models_covered ?? [], models, opts.assigned ?? []));
+  if (/^\s*same\s+as/i.test(String(cert.manufacturer ?? ''))) cert = { ...cert, manufacturer: cert.holder ?? cert.applicant ?? null };   // “Same as holder”: üretici, belge sahibidir
   if (cert.manufacturer) {
     const a = words(cert.manufacturer), b = words(supplierName);
     const same = [...a].some(w => b.has(w));
     out.push({ doc, label: 'Üretici adı', status: same ? 'ok' : 'warn', note: same ? `Üretici: ${cert.manufacturer}` : `Belgedeki üretici (${cert.manufacturer}) tedarikçi unvanından (${supplierName}) farklı. Üretici başka firma olabilir; teyit edin.` });
   }
   if (cert.issue_date) out.push(cert.issue_date > todayIso ? { doc, label: 'Tarih', status: 'bad', note: `Belge tarihi (${cert.issue_date}) ileri bir tarih.` } : { doc, label: 'Tarih', status: 'ok', note: `Düzenleme tarihi ${cert.issue_date.split('-').reverse().join('.')}` });
+  // Geçerlilik: bugün ve malın varacağı tarih için. Teslim edilmiş dosyada sonradan dolan belge sorun sayılmaz.
+  const exp = String(cert.expiry_date ?? '');
+  if (/^\d{4}-\d{2}-\d{2}$/.test(exp) && !opts.closed) {
+    const tr = exp.split('-').reverse().join('.'), left = Math.round((Date.parse(exp) - Date.parse(todayIso)) / 864e5), label = 'Geçerlilik';
+    out.push(left < 0 ? { doc, label, status: 'bad', note: `Belgenin süresi ${tr} tarihinde dolmuş. Üreticiden yenisini isteyin.` }
+      : opts.until && exp < opts.until ? { doc, label, status: 'bad', note: `Belge ${tr} tarihinde doluyor, mal ${opts.until.split('-').reverse().join('.')} tarihinde varacak. Varışta süresi dolmuş olacak; yenisini isteyin.` }
+      : left <= 60 ? { doc, label, status: 'warn', note: `Belgenin süresi ${left === 0 ? 'bugün' : left + ' gün sonra'} doluyor (${tr}).` }
+      : { doc, label, status: 'ok', note: `${tr} tarihine kadar geçerli.` });
+  }
   if (cert.result === 'fail') out.push({ doc, label: 'Test sonucu', status: 'bad', note: 'Rapor sonucu “başarısız” görünüyor.' });
   const st = (cert.standards ?? []).join(' ').toUpperCase(), dir = (cert.directives ?? []).join(' ');
   // Ürün kartında zorunlu direktifler tanımlıysa genel tahmin yerine o liste kullanılır (uygunluk beyanı karşılaştırmasında)

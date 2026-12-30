@@ -37,7 +37,8 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
           : d.ai_status === 'desteklenmiyor' ? (d.mime === 'application/vnd.ms-excel' || d.mime === 'application/msword'
             ? <p className="msg w" style={{ margin: 0 }}>Bu dosya eski Office biçiminde ({d.mime === 'application/msword' ? '.doc' : '.xls'}); yapay zekâ bu biçimi okuyamıyor. Dosyayı Excel/Word’de açıp <b>Farklı Kaydet → {d.mime === 'application/msword' ? 'PDF' : 'Excel Çalışma Kitabı (.xlsx)'}</b> ile kaydedin ve yeniden yükleyin.</p>
             : <p className="muted">Bu belge türü yalnızca arşivlenir.</p>) : <p className="muted">Okuma bekleniyor.</p>}
-        {(d.ai_status === 'hata' || d.ai_status === 'okundu' || d.ai_status === 'bekliyor') && <div style={{ marginTop: 14 }}><ActionForm action={rereadDoc} confirm={d.ai_status === 'okundu' ? 'Yeniden okunursa elle yapılan düzeltmeler silinir. Devam edilsin mi?' : undefined}><input type="hidden" name="id" value={d.id} /><button className="btn">Yeniden oku</button></ActionForm></div>}
+        {d.ai_status === 'okunuyor' && Date.now() - new Date(d.ai_read_at ?? d.uploaded_at).getTime() > 300_000 && <div className="amsg e">Okuma yarıda kalmış. “Yeniden oku” deyin.</div>}
+        {(d.ai_status !== 'desteklenmiyor') && <div style={{ marginTop: 14 }}><ActionForm action={rereadDoc} confirm={d.ai_status === 'okundu' ? 'Yeniden okunursa elle yapılan düzeltmeler silinir. Devam edilsin mi?' : undefined}><input type="hidden" name="id" value={d.id} /><button className="btn">Yeniden oku</button></ActionForm></div>}
       </div>
       {d.doc_type === 'UB' && d.ai_status === 'okundu' && <div className="card" style={{ gridColumn: '1 / -1', order: -1 }}>
         <h2>Önceki onaylı uygunluk beyanıyla karşılaştırma {d.approved_at && <span className="pill ok">Onaylı referans</span>}</h2>
@@ -49,7 +50,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
       <div className="card"><h2>Belge bilgileri</h2><dl className="kv">
         <dt>Dosya adı</dt><dd style={{ overflowWrap: 'anywhere' }}>{d.original_name}</dd><dt>Tür</dt><dd>{d.mime}</dd><dt>Boyut</dt><dd>{fmtNum(Number(d.size_bytes) / 1024)} KB</dd>
         <dt>Yüklenme</dt><dd>{new Intl.DateTimeFormat('tr-TR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Istanbul' }).format(d.uploaded_at)}</dd>
-        <dt>Kaynak</dt><dd>{d.source === 'aktarim' ? `Eski kayıt aktarımı${d.source_path ? ' · ' + d.source_path : ''}` : 'Yükleme'}</dd>
+        <dt>Kaynak</dt><dd>{d.source !== 'aktarim' && d.source_path ? d.source_path : d.source === 'aktarim' ? `Eski kayıt aktarımı${d.source_path ? ' · ' + d.source_path : ''}` : 'Yükleme'}</dd>
         <dt>Parmak izi</dt><dd className="sml" style={{ overflowWrap: 'anywhere' }}>{d.sha256}</dd>
         <dt>Okuyan</dt><dd>{d.ai_model ?? '—'}{d.ai_confidence != null && ` · güven %${Math.round(Number(d.ai_confidence) * 100)}`}</dd></dl>
         {kalem.length > 0 && <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid var(--ln)' }}><b className="sml">Bu belge hangi kalem için?</b>

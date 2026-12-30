@@ -50,6 +50,13 @@ export function compareFile(sys: { items: AnyRec[]; container_no?: string | null
     if (ps.length > 1) add(`fiyat:${m}`, 'Kalemler', `${m} · birim fiyat`, pv, ps.some(p => !close(p, ps[0])), `Birim fiyatlar farklı (${Object.entries(pv).map(([k, v]) => `${k} ${v}`).join(', ')})`);
   }
 
+  // Sistemde olup belgede olmayan modelle, belgede olup sistemde olmayan modelin adedi aynıysa büyük olasılıkla ad yanlış yazılmıştır.
+  const S = maps['SİSTEM'];
+  if (S) for (const c of ['PI', 'CI', 'PL']) { const dm = maps[c]; if (!dm) continue;
+    const a = [...S.keys()].filter(m => !dm.has(m)), b = [...dm.keys()].filter(m => !S.has(m));
+    for (const x of a) { const y = b.filter(z => dm.get(z)!.qty === S.get(x)!.qty); if (y.length !== 1 || a.filter(z => S.get(z)!.qty === S.get(x)!.qty).length !== 1) continue;
+      for (const r of out) if ((r.key === `adet:${x}` || r.key === `adet:${y[0]}`) && r.status === 'bad' && !r.note?.includes('aynı ürün')) r.note = `Sistemde ${x}, belgede (${c}) ${y[0]} yazıyor ve ikisi de ${fmt(S.get(x)!.qty)} adet. Büyük olasılıkla aynı ürün, model adı farklı yazılmış. Doğrusunu belgeden kontrol edip “Ürün kalemleri”nde düzeltin.`; } }
+
   // 2) Toplam tutar ve aritmetik
   for (const c of ['PI', 'CI']) {
     const d = D[c]; if (!d) continue;

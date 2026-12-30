@@ -19,9 +19,10 @@ export function analyze(f: AnyRec, items: AnyRec[], docs: AnyRec[], payments: An
   const dec = new Map(decisions.map(d => [d.check_key, d]));
   // Sertifika/etiket kontrolü yalnızca "sertifika gerekli" işaretli kalemler için (yedek parça vb. hariç)
   const models = [...new Set(items.filter(i => i.needs_cert !== false).map(i => String(i.model)))];
+  const exp = { until: /^\d{4}-\d{2}-\d{2}/.test(String(f.eta ?? '')) ? String(f.eta).slice(0, 10) : null, closed: Number(f.status) >= 6 || !!f.is_historic };
   const cert: (CItem & { docId: string; name: string })[] = [];
   for (const d of docs) if ((d.doc_type === 'CE' || d.doc_type === 'TR' || d.doc_type === 'UB') && d.ai_status === 'okundu' && d.ai_data)
-    for (const c of checkCertificate(d.ai_data, models, f.supplier_name ?? '', todayIst(), d.doc_type === 'UB' ? { skipModels: true, doc: 'Uygunluk Beyanı', skipDirs: models.some(m => (prodDirs[String(m).toUpperCase().replace(/[\s_]/g, '').replace(/^MSY-?(?=[0-9A-Z])/, '')] ?? []).length > 0) } : d.doc_type === 'CE' ? { doc: 'CE sertifikası', assigned: d.item_models ?? [] } : {})) cert.push({ ...c, docId: d.id, name: d.original_name });
+    for (const c of checkCertificate(d.ai_data, models, f.supplier_name ?? '', todayIst(), d.doc_type === 'UB' ? { skipModels: true, doc: 'Uygunluk Beyanı', skipDirs: models.some(m => (prodDirs[String(m).toUpperCase().replace(/[\s_]/g, '').replace(/^MSY-?(?=[0-9A-Z])/, '')] ?? []).length > 0) } : d.doc_type === 'CE' ? { doc: 'CE sertifikası', assigned: d.item_models ?? [], ...exp } : exp)) cert.push({ ...c, docId: d.id, name: d.original_name });
   const docc = ceCompareAll(docs, approvedCe, models, prodDirs);
   // Uygunluk beyanı sorunları (zorunlu direktif eksik, onaylıya göre çıkarılan direktif/standart vb.) — panel ve sayaçlar için
   const declBad = docc.flatMap(c => c.rows.filter(r => r.status === 'bad').map(r => ({ doc: 'Uygunluk Beyanı', label: r.label, note: r.note, docId: c.docId, name: c.name })));

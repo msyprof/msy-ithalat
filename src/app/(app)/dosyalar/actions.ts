@@ -7,6 +7,8 @@ import { ctx, s, sn, sd, opt } from '@/lib/act';
 import { registerItems, autoText } from '@/lib/auto-products';
 import { nextFileNo, syncPlan, loadFile } from '@/lib/files';
 import { STATUS, CUSTOMS, missingFor, num } from '@/lib/domain';
+import { unseal } from '@/lib/upload-token';
+import type { Draft } from './proforma';
 import type { AState } from '@/components/ActionForm';
 
 type In = { model: string; description: string; qty: string; unit_price: string; gtip: string; unit_weight_kg: string; needs_cert?: boolean };
@@ -48,6 +50,8 @@ export async function createFile(_: AState, fd: FormData): Promise<AState> {
   if (p.error) return { error: p.error };
   const dep = sn(fd, 'deposit_pct') ?? 30;
   if (!(dep >= 0 && dep <= 100)) return { error: 'Kapora oranı 0-100 arası olmalı.' };
+  const pf = s(fd, 'proforma', 500000), dr = pf ? unseal<Draft>('taslak', pf) : null;
+  if (pf && (!dr || dr.user !== c.me.id)) return { error: 'Proforma bilgisinin süresi doldu. Proformayı yeniden seçin.' };
   const file_no = await nextFileNo();
   const [f] = await sql`insert into import_files ${sql({
     file_no, supplier_id, title, deposit_pct: dep, container_type: opt(s(fd, 'container_type', 30)), pol: opt(s(fd, 'pol', 60)), pod: opt(s(fd, 'pod', 60)),
@@ -55,10 +59,12 @@ export async function createFile(_: AState, fd: FormData): Promise<AState> {
   })} returning id`;
   for (const it of p.items!) await sql`insert into import_items ${sql({ ...it, file_id: f.id })}`;
   await sql`insert into import_costs (file_id) values (${f.id})`;
+  if (dr) await sql`insert into documents (file_id, doc_type, original_name, mime, size_bytes, sha256, storage_key, uploaded_by, ai_status, ai_data, ai_confidence, ai_model, ai_read_at)
+    values (${f.id}, 'PI', ${dr.name}, ${dr.mime}, ${dr.size}, ${dr.sha}, ${dr.key}, ${c.me.id}, 'okundu', ${sql.json(dr.data as never)}, ${typeof dr.data.confidence === 'number' ? Math.max(0, Math.min(1, dr.data.confidence)) : null}, ${dr.model}, now()) on conflict (storage_key) do nothing`;
   await syncPlan(f.id);
   await c.log('dosya_olusturuldu', { dosya: file_no });
   const u = await toProducts(c, file_no, supplier_id, p.items!);
-  redirect(`/dosyalar/${file_no}?sekme=belgeler&yeni=1&urun=${encodeURIComponent(u.trim().slice(0, 600))}`);
+  redirect(`/dosyalar/${file_no}?sekme=belgeler&yeni=${dr ? 2 : 1}&urun=${encodeURIComponent(u.trim().slice(0, 600))}`);
 }
 
 export async function updateShipment(_: AState, fd: FormData): Promise<AState> {

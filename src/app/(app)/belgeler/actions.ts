@@ -4,7 +4,7 @@ import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto
 import { sql } from '@/lib/db';
 import { env } from '@/lib/env';
 import { ctx, s } from '@/lib/act';
-import { uploadUrl, getRaw, delRaw, putEncrypted, sniff, MAX_UPLOAD } from '@/lib/storage';
+import { uploadUrl, getRaw, delRaw, putEncrypted, getDecrypted, sniff, MAX_UPLOAD } from '@/lib/storage';
 import { aiSupportsType, aiSupportsMime } from '@/lib/ai';
 import { processDocument } from '@/lib/docs';
 import { docType } from '@/lib/domain';
@@ -83,7 +83,7 @@ export async function rereadDoc(_: AState, fd: FormData): Promise<AState> {
   await ctx('belge');
   const id = s(fd, 'id', 40);
   // Yeniden okunan belgenin içeriği değişebilir: onaylı referans işareti kaldırılır, gerekirse yeniden onaylanır.
-  await sql`update documents set ai_status = 'bekliyor', approved_at = null, approved_by = null where id = ${id} and ai_status in ('okundu','hata')`;
+  await sql`update documents set ai_status = 'bekliyor', approved_at = null, approved_by = null where id = ${id} and (ai_status in ('okundu','hata') or (ai_status = 'okunuyor' and coalesce(ai_read_at, uploaded_at) < now() - interval '5 minutes'))`;
   const r = await processDocument(id);
   revalidatePath(`/belgeler/${id}`);
   return r.error ? { error: 'Okunamadı: ' + r.error } : { ok: 'Belge yeniden okundu.' };
@@ -152,4 +152,25 @@ export async function setDocModels(_: AState, fd: FormData): Promise<AState> {
   await c.log('belge_kaleme_baglandi', { dosya: d.file_no, belge: id, kalem: models });
   revalidatePath(`/belgeler/${id}`); revalidatePath(`/dosyalar/${d.file_no}`);
   return { ok: models.length ? `Belge şu kaleme bağlandı: ${models.join(', ')}` : 'Bağlantı kaldırıldı; belgede okunan modele göre eşleşir.' };
+}
+
+/** Önceki dosyadaki CE belgesini bu dosyaya kopyalar. Okunan bilgiler de gelir; yapay zekâya yeniden okutulmaz. Eski dosya değişmez. */
+export async function reuseDoc(_: AState, fd: FormData): Promise<AState> {
+  const c = await ctx('belge');
+  const no = s(fd, 'no', 20), id = s(fd, 'id', 40), model = s(fd, 'model', 80);
+  const [f] = await sql`select id, supplier_id from import_files where file_no = ${no}`;
+  const [d] = await sql`select d.*, f.file_no, f.supplier_id from documents d join import_files f on f.id = d.file_id where d.id = ${id} and d.doc_type = 'CE' and d.ai_status = 'okundu' and d.deleted_at is null`;
+  if (!f || !d || d.supplier_id !== f.supplier_id) return { error: 'Belge bulunamadı.' };
+  const [it] = await sql`select 1 from import_items where file_id = ${f.id} and model = ${model}`; if (!it) return { error: 'Kalem bulunamadı.' };
+  const [dup] = await sql`select id, item_models from documents where file_id = ${f.id} and sha256 = ${d.sha256} and deleted_at is null`;
+  if (dup) await sql`update documents set item_models = ${[...new Set([...(dup.item_models as string[]), model])]} where id = ${dup.id}`;
+  else {
+    const nid = randomUUID(), key = `belge/${f.id}/${nid}`;
+    await putEncrypted(key, await getDecrypted(d.storage_key));
+    await sql`insert into documents (id, file_id, doc_type, original_name, mime, size_bytes, sha256, storage_key, uploaded_by, ai_status, ai_data, ai_confidence, ai_model, ai_read_at, source_path)
+      values (${nid}, ${f.id}, 'CE', ${d.original_name}, ${d.mime}, ${d.size_bytes}, ${d.sha256}, ${key}, ${c.me.id}, 'okundu', ${sql.json(d.ai_data as never)}, ${d.ai_confidence}, ${d.ai_model}, now(), ${'Önceki dosya: ' + d.file_no})`;
+  }
+  await c.log('belge_onceki_dosyadan', { dosya: no, kaynak: d.file_no, ad: d.original_name, kalem: model });
+  revalidatePath(`/dosyalar/${no}`);
+  return { ok: 'Eklendi.' };
 }
