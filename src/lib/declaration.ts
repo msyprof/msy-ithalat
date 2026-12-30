@@ -145,6 +145,7 @@ export function checkDates(d: DocDates, docDate: string | null, today: string): 
     if (d.ci) out.push(docDate > d.ci ? { label: 'Beyan ↔ fatura', status: 'bad', note: `Beyan tarihi (${trDate(docDate)}) faturadan (${trDate(d.ci)}) sonra. Beyan, fatura ile aynı gün veya daha önce imzalanmış olmalı.` } : { label: 'Beyan ↔ fatura', status: 'ok', note: `Beyan fatura tarihinden (${trDate(d.ci)}) önce veya aynı gün.` });
   }
   for (const c of d.certs) if (c.expiry && ship && c.expiry < ship) out.push({ label: 'Sertifika geçerliliği', status: 'bad', note: `${c.name} ${trDate(c.expiry)} tarihinde sona ermiş; yükleme tarihinde (${trDate(ship)}) geçersiz.` });
+  if (d.bl) for (const c of d.certs) if (c.issue && c.issue > d.bl && /rapor/i.test(c.name)) out.push({ label: 'Test raporu ↔ yükleme', status: 'bad', note: `${c.name} (${trDate(c.issue)}) konşimentodan (${trDate(d.bl)}) sonra tarihli. İthalat denetiminde test raporu yüklemeden sonraki tarihli olamaz.` });
   if (d.ci && d.pl && d.ci !== d.pl) out.push({ label: 'Fatura ↔ çeki listesi', status: 'warn', note: `Fatura (${trDate(d.ci)}) ve çeki listesi (${trDate(d.pl)}) tarihleri farklı. Aynı sevkiyat için genellikle aynı tarih ve aynı numara kullanılır.` });
   else if (d.ci && d.pl) out.push({ label: 'Fatura ↔ çeki listesi', status: 'ok', note: 'Aynı tarihli.' });
   if (d.ci && d.bl && d.ci > d.bl) out.push({ label: 'Fatura ↔ konşimento', status: 'warn', note: `Fatura (${trDate(d.ci)}) konşimentodan (${trDate(d.bl)}) sonra. Yükleme tarihinde veya öncesinde olması önerilir; müşavirle teyit edin.` });

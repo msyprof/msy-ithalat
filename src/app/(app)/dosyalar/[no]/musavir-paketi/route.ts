@@ -28,7 +28,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ no: stri
     }
   };
   if (P.needTareks) for (const s of P.tse) await add('1 TSE-TAREKS', s.no, s.title.split('(')[0], s.docs.map(x => x.id));
-  for (const s of P.gumruk) await add(P.needTareks ? '2 Gumruk' : '1 Gumruk', s.no, s.title.split('(')[0], s.docs.map(x => x.id));
+  if (P.needBat) for (const s of P.bat) await add(P.needTareks ? '2 Aku-TAREKS' : '1 Aku-TAREKS', s.no, s.title.split('(')[0], s.docs.map(x => x.id));
+  for (const s of P.gumruk) await add(`${1 + Number(P.needTareks) + Number(P.needBat)} Gumruk`, s.no, s.title.split('(')[0], s.docs.map(x => x.id));
   if (!files.length) return new Response('Dosyada indirilecek belge yok.', { status: 404 });
   const zip = makeZip(files);
   const { ip, ua } = await clientInfo();

@@ -70,8 +70,9 @@ export default function Feasibility({ code, checkId, initial, model = '' }: { co
   const tl = (k: string) => fx ? n(v[k], true) / fx : 0;
   const ag = tl('liman'), ant = tl('antrepo'), mus = tl('musavir'), tse = tl('tse'), nak = tl('nakliye'), oth = tl('diger');
   const dmA = cif * n(v.dmp) / 100 + units * n(v.dmpu);
-  const kdvBase = cif + gv + igv + dmA + ag + ant, kdv = kdvBase * 0.20;
-  const land = fob + fr + ins + bank + gv + igv + dmA + ag + ant + mus + tse + nak + oth, landK = land + kdv;
+  const kkdf = cif * n(v.kkdf) / 100;
+  const kdvBase = cif + gv + igv + dmA + kkdf + ag + ant, kdv = kdvBase * 0.20;
+  const land = fob + fr + ins + bank + gv + igv + dmA + kkdf + ag + ant + mus + tse + nak + oth, landK = land + kdv;
   // Gözetim: CIF birim kıymeti eşiğin altındaysa gözetim belgesi gerekir
   const goz = (data?.measures?.gozetim ?? []).map(g => {
     const th = parseRate(g.rate ? `${g.rate} $/${g.unit ?? ''}` : null); const per = g.unit?.toLowerCase() ?? '';
@@ -95,6 +96,7 @@ export default function Feasibility({ code, checkId, initial, model = '' }: { co
       {COSTS.map(([k, l]) => <div key={k}>{inp(k, l)}</div>)}
       {inp('gv', 'Gümrük vergisi (%)')}{inp('igv', 'İlave gümrük vergisi (%)')}
       {inp('dmp', 'Damping / korunma (% CIF)')}{inp('dmpu', 'Damping / korunma (USD / adet)')}
+      {inp('kkdf', 'KKDF (%, yalnız vadeli ödemede 6)', '0')}
     </div>
     {loading && <p className="sml muted">Resmî oranlar ve kayıtlı bilgiler getiriliyor…</p>}
     {loadErr && <div className="amsg e" role="alert">{loadErr}</div>}
@@ -113,6 +115,7 @@ export default function Feasibility({ code, checkId, initial, model = '' }: { co
         <Row a="Gümrük vergisi" b={`%${v.gv || 0} × CIF`} x={gv} s={gvSrc} />
         <Row a="İlave gümrük vergisi" b={`%${v.igv || 0} × CIF`} x={igv} s={igvSrc} />
  {dmA > 0 && <Row a="Damping / korunma önlemi" b={`${n(v.dmp) ? `%${v.dmp} × CIF` : ''}${n(v.dmp) && n(v.dmpu) ? ' + ' : ''}${n(v.dmpu) ? `${f0(units)} adet × $${v.dmpu}` : ''}`} x={dmA} s="Ticaret Bakanlığı yürürlükteki önlemler listesi" />}
+        {kkdf > 0 && <Row a="KKDF" b={`%${v.kkdf} × CIF`} x={kkdf} s="Vadeli ithalat" />}
         <Row a="Gemi acentası, liman, THC, ordino" b="TL → USD" x={ag} s="Acenta faturası" />
         <Row a="Antrepo / ardiye" b="TL → USD" x={ant} s="Antrepo faturası" />
         <Row a="Gümrük müşaviri" b="TL → USD" x={mus} s="Müşavir faturası" />
@@ -121,7 +124,7 @@ export default function Feasibility({ code, checkId, initial, model = '' }: { co
         <Row a="Banka / transfer" b="" x={bank} s="Banka" />
         {oth > 0 && <Row a="Diğer" b="TL → USD" x={oth} s="" />}
         <Row a="KDV (ithalatta ödenir)"  b={`%20 × (CIF + GV + İGV${dmA ? ' + damping' : ''} + liman + antrepo)`} x={kdv} s="KDV Kanunu md. 21" />
-        <Row a="Gümrükte ödenecek vergiler" b={`GV + İGV${dmA ? ' + damping' : ''} + KDV`} x={gv + igv + dmA + kdv} s="" bold />
+        <Row a="Gümrükte ödenecek vergiler" b={`GV + İGV${dmA ? ' + damping' : ''}${kkdf ? ' + KKDF' : ''} + KDV`} x={gv + igv + dmA + kkdf + kdv} s="" bold />
       </tbody></table></div>
       {goz.map(({ g, th, per, mine }) => <div key={g.ref + g.listed} className={`gres ${th != null && mine != null ? (mine < th ? 'bad' : 'ok') : 'w'}`} style={{ marginTop: 10 }}>
         <h3>Gözetim (Tebliğ {g.ref}): {th != null && mine != null ? (mine < th ? 'GÖZETİM BELGESİ GEREKİR' : 'gözetim belgesi gerekmez') : 'eşiği kontrol edin'}</h3>
@@ -131,6 +134,7 @@ export default function Feasibility({ code, checkId, initial, model = '' }: { co
         <div className="gres bad"><div className="sml muted">KDV indirilemezse · konteyner maliyeti</div><b>${f0(landK)}</b>{fx ? <div className="sml">₺{f0(landK * fx)}</div> : null}<div className="sml" style={{ marginTop: 4 }}>Adet başı <b>${f2(landK / units)}</b>{fx ? ` · ₺${f2(landK / units * fx)}` : ''}</div><div className="sml muted">FOB'a göre +%{f2((landK - fob) / fob * 100)}</div></div>
         <div className="gres w"><div className="sml muted">Konteyner için gereken nakit</div><b>${f0(landK)}</b>{fx ? <div className="sml">₺{f0(landK * fx)}</div> : null}<div className="sml muted" style={{ marginTop: 4 }}>KDV dahil; KDV sonradan indirilse bile önce ödenir</div></div>
       </div>
+      {!kkdf && <p className="sml muted">KKDF hesaba katılmadı: bedelin tamamının beyanname tescilinden önce ödendiği varsayıldı. Vadeli ödemede KKDF alanına 6 yazın.</p>}
       <p className="note">Konteyner kapasitesi yaklaşıktır; tedarikçinin yükleme planıyla teyit edin. Vergi oranları resmî tablolardan, damping/korunma ve gözetim bilgileri Ticaret Bakanlığı resmî listelerinden alınır; firmaya özel damping oranınız varsa alanı düzeltin. Son kontrolü müşavirinizle yapın.</p>
     </>}
   </div>);

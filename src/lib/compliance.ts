@@ -1,5 +1,8 @@
 // Sertifika ve etiket kontrolü (Aşama 7). Yapay zekâ okur; kurallar burada.
 import { matchModels, coversModel, sameModel } from './models';
+import { productType, requiredDirs } from './doc-rules';
+import { dirKey } from './directives';
+import { dirName } from './declaration';
 type AnyRec = Record<string, any>;
 export type CItem = { doc: string; label: string; status: 'ok' | 'bad' | 'warn'; note: string };
 const words = (s: unknown) => new Set(String(s ?? '').toUpperCase().replace(/CO\.?|LTD\.?|LIMITED|COMPANY|CORP\.?|INC\.?|GROUP|TRADING|INDUSTRY|INDUSTRIAL|TECHNOLOGY|MANUFACTUR\w*|[,.()&]/g, ' ').split(/\s+/).filter(w => w.length >= 3));
@@ -13,7 +16,7 @@ function modelRow(doc: string, written: string[], models: string[], assigned: st
   return { doc, label, status: 'bad', note: `Belgede yazan model (${w.join(', ')}) bu dosyadaki kalemlerin hiçbiri değil. Başka ürünün belgesi olabilir.` };
 }
 
-export function checkCertificate(cert: AnyRec, models: string[], supplierName: string, todayIso: string, opts: { skipModels?: boolean; doc?: string; skipDirs?: boolean; assigned?: string[]; until?: string | null; closed?: boolean } = {}): CItem[] {
+export function checkCertificate(cert: AnyRec, models: string[], supplierName: string, todayIso: string, opts: { skipModels?: boolean; doc?: string; skipDirs?: boolean; assigned?: string[]; until?: string | null; closed?: boolean; items?: AnyRec[]; ship?: string | null } = {}): CItem[] {
   const out: CItem[] = []; const doc = opts.doc ?? cert.cert_kind ?? 'Sertifika';
   // Her belge yalnızca kendi kalemini kapsar; başka kalemlerin bu belgede geçmemesi sorun değildir. Belgesi olmayan kalemler ayrıca listelenir.
   if (!opts.skipModels) out.push(modelRow(doc, cert.models_covered ?? [], models, opts.assigned ?? []));
@@ -34,12 +37,16 @@ export function checkCertificate(cert: AnyRec, models: string[], supplierName: s
       : { doc, label, status: 'ok', note: `${tr} tarihine kadar geçerli.` });
   }
   if (cert.result === 'fail') out.push({ doc, label: 'Test sonucu', status: 'bad', note: 'Rapor sonucu “başarısız” görünüyor.' });
-  const st = (cert.standards ?? []).join(' ').toUpperCase(), dir = (cert.directives ?? []).join(' ');
+  const st = (cert.standards ?? []).join(' ').toUpperCase(), have = (cert.directives ?? []).map((x: string) => dirKey(String(x)));
+  if (opts.ship && cert.issue_date && cert.issue_date > opts.ship) out.push({ doc, label: 'Tarih ↔ yükleme', status: 'bad', note: `Belge tarihi (${cert.issue_date.split('-').reverse().join('.')}) malın yüklendiği tarihten (${opts.ship.split('-').reverse().join('.')}) sonra. İthalat denetiminde taşıma belgesinden sonraki tarih kabul edilmez.` });
   // Ürün kartında zorunlu direktifler tanımlıysa genel tahmin yerine o liste kullanılır (uygunluk beyanı karşılaştırmasında)
   if ((cert.cert_kind === 'DoC' || doc === 'DoC') && !opts.skipDirs) {
-    const need = [['2006/42', 'Makine (MD)'], ['2014/30', 'EMC'], ['2011/65', 'RoHS']];
-    const lack = need.filter(([k]) => !dir.includes(k)).map(([, l]) => l);
-    out.push({ doc, label: 'Direktifler', status: lack.length ? 'warn' : 'ok', note: lack.length ? `Beyanda şu direktif(ler) görünmüyor: ${lack.join(', ')}. Ürüne uygulanıp uygulanmadığını kontrol edin.` : 'Makine, EMC ve RoHS direktifleri beyanda var.' });
+    // Zorunlular ürün türüne göre: elektrikli alet, akü ve elektriksiz alet aynı listeyle değerlendirilmez
+    const its = (opts.items ?? []).filter(i => coversModel(cert.models_covered ?? [], String(i.model)));
+    const need = [...new Set(its.flatMap(i => requiredDirs(productType(i.description), todayIso, null, false)).map(dirKey))].filter(k => k !== '2023/1230');
+    const lack = need.filter(k => !have.includes(k) && !(k === '2006/42' && have.includes('2023/1230'))).map(k => dirName(k)[1]);
+    if (need.length)
+    out.push({ doc, label: 'Direktifler', status: lack.length ? 'warn' : 'ok', note: lack.length ? `Beyanda yazmayan mevzuat: ${lack.join(', ')}. Üreticiden düzeltilmiş beyan isteyin.` : 'Bu ürün türü için gereken mevzuat beyanda var.' });
   }
   if (cert.cert_kind === 'EMC' && !/55014/.test(st)) out.push({ doc, label: 'EMC standardı', status: 'warn', note: 'Elektrikli el aletleri için genellikle EN IEC 55014-1/-2 beklenir.' });
   if ((cert.cert_kind === 'MD' || cert.cert_kind === 'LVD') && !/62841|60745|60335/.test(st)) out.push({ doc, label: 'Güvenlik standardı', status: 'warn', note: 'El aletleri için EN 62841 serisi, şarj cihazları için EN 60335 beklenir.' });
@@ -66,7 +73,9 @@ export function checkLabel(l: AnyRec, models: string[], items: AnyRec[] = [], op
   else if (found.length && !unknown.length) row('ok', `Bu etiket şu kalem için: ${names.join(', ')}`);
   else if (found.length) row('warn', `Etikette “${lm}” yazıyor. ${found.join(', ')} dosyada var, ${unknown.join(', ')} dosyada yok. Dosyaya eklenmemiş bir ürün olabilir.`);
   else row('bad', `Etikette “${lm}” yazıyor ama bu dosyada böyle bir kalem yok. Başka ürünün etiketi olabilir ya da kalemdeki model adı farklı yazılmıştır.`);
-  out.push(b('ce_mark', 'CE işareti'));
+  // CE ürünün üzerinde aranır; kolide olması yararlıdır ama ürün üzerindeyse zorunlu değildir
+  out.push(l.label_type === 'koli' && !l.ce_mark ? { doc, label: 'CE işareti', status: 'warn', note: 'Kolide görünmüyor. Ürünün üzerinde CE varsa sorun değildir.' } : b('ce_mark', 'CE işareti'));
+  if (l.label_type !== 'koli' && 'production_year' in l) out.push({ doc, label: 'Üretim (yapım) yılı', status: l.production_year ? 'ok' : 'warn', note: l.production_year ? String(l.production_year) : 'Görünmüyor. Makine Emniyeti Yönetmeliği yapım yılının ürün üzerinde yazmasını ister.' });
   if (l.label_type !== 'koli') out.push(b('weee_mark', 'WEEE işareti (çöp kutusu)'));
   // Koli etiketinde ithalatçı, üretici ve parti/seri bilgisi aranmaz (yalnızca ürün etiketinde).
   if (l.label_type !== 'koli') {

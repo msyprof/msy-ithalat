@@ -16,7 +16,7 @@ export default async function Page() {
     <div className="card" style={{ marginBottom: 16 }}><h2>Sertifika ve test raporları</h2>{!cert.length ? <Empty>Okunmuş sertifika yok.</Empty> :
       <div className="scroll"><table className="t"><thead><tr><th>Dosya</th><th>Belge</th><th>Kontrol</th><th>Açıklama</th><th>Sonuç</th></tr></thead><tbody>
         {cert.map((x, i) => <tr key={i}><td><Link className="rowlink" href={`/dosyalar/${x.no}?sekme=kontrol`}>{x.no}</Link></td><td className="sml">{x.c.doc}<div className="muted">{x.c.name}</div></td><td><b>{x.c.label}</b></td><td className="sml">{x.c.note}</td><td>{P(x.c.status)}</td></tr>)}</tbody></table></div>}
-      <p className="note">Bilgi: 50 V DC altındaki akülü el aletleri Makine Direktifi kapsamındadır; LVD şarj cihazına uygulanır. AB’de Makine Direktifi’nin yerini 2023/1230 sayılı Makine Tüzüğü alıyor; Türkiye’deki karşılığını güncel mevzuatla teyit edin.</p></div>
+      <p className="note">Bilgi: Akülü el aletleri makine mevzuatı kapsamındadır; LVD şarj cihazına uygulanır. Türkiye’de 20.01.2027’de 2006/42/AT’nin yerini Makine Emniyeti Yönetmeliği (2023/1230/AB, RG 16.10.2026/33402) alıyor.</p></div>
     <div className="card"><h2>Etiket kontrolleri</h2>{!label.length ? <Empty>Okunmuş etiket fotoğrafı yok.</Empty> :
       <div className="scroll"><table className="t"><thead><tr><th>Dosya</th><th>Etiket</th><th>Kontrol</th><th>Açıklama</th><th>Sonuç</th></tr></thead><tbody>
         {label.map((x, i) => <tr key={i}><td><Link className="rowlink" href={`/dosyalar/${x.no}?sekme=kontrol`}>{x.no}</Link></td><td className="sml">{x.c.doc}</td><td><b>{x.c.label}</b></td><td className="sml">{x.c.note}</td><td>{P(x.c.status)}</td></tr>)}</tbody></table></div>}</div>

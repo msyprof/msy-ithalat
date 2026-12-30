@@ -30,12 +30,13 @@ export default async function Page({ params }: { params: Promise<{ no: string }>
         <tr><td>Fatura / çeki listesi</td><td>{trDate(dt?.ci)} / {trDate(dt?.pl)}</td><td>Konşimento</td><td>{trDate(dt?.bl)}</td></tr>
       </tbody></table>
       <h2>Kalemler</h2>
-      <table className="pl-t"><thead><tr><th>Model</th><th>Tanım</th><th>GTİP</th><th className="n">Adet</th><th className="n">Tutar</th><th>TSE</th></tr></thead><tbody>
+      <table className="pl-t"><thead><tr><th>Model</th><th>Tanım</th><th>GTİP</th><th className="n">Adet</th><th className="n">Tutar</th><th>TAREKS</th></tr></thead><tbody>
         {d.items.map(i => { const c = String(i.gtip ?? '').replace(/\D/g, ''); return <tr key={i.id}><td>{i.model}</td><td>{i.description}</td><td>{i.gtip ?? '—'}</td><td className="n">{fmtNum(num(i.qty))}</td><td className="n">{fmtUsd(num(i.qty) * num(i.unit_price), 2)}</td><td>{P.per[c]?.tareks.length ? P.per[c].tareks.join(', ') : '—'}</td></tr>; })}
         <tr><td colSpan={3}><b>Toplam</b></td><td className="n"><b>{fmtNum(d.items.reduce((s, i) => s + num(i.qty), 0))}</b></td><td className="n"><b>{fmtUsd(d.total, 2)}</b></td><td></td></tr>
       </tbody></table>
       {P.needTareks && <><h2>1. TSE (TAREKS) başvurusu</h2>{list(P.tse)}</>}
-      <h2>{P.needTareks ? '2.' : '1.'} Gümrük beyannamesi</h2>{list(P.gumruk)}
+      {P.needBat && <><h2>{P.needTareks ? '2.' : '1.'} Akü denetimi (TAREKS, Ticaret Bakanlığı)</h2>{list(P.bat)}</>}
+      <h2>{1 + Number(P.needTareks) + Number(P.needBat)}. Gümrük beyannamesi</h2>{list(P.gumruk)}
       {P.dateRows.some(r => r.status !== 'ok') && <><h2>Tarih notları</h2><ul>{P.dateRows.filter(r => r.status !== 'ok').map((r, i) => <li key={i}>{r.label}: {r.note}</li>)}</ul></>}
       <div className="pl-sign"><div>Teslim eden<br /><br />……………………</div><div>Teslim alan (müşavir)<br /><br />……………………</div></div>
     </div>

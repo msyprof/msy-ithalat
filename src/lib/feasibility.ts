@@ -103,6 +103,15 @@ export async function costDefaults(container: string) {
   return { avg, avgUsd, files: use.length, sameType: same.length > 0 };
 }
 
+/** Resmî listeler her yıl 31 Aralık'ta yenilenir. Sistemdeki liste geçen yıla aitse (veya yıl değişmek üzereyse) uyarı metni verir. */
+export async function listYearNote(): Promise<string | null> {
+  const [r] = await sql`select max(left(id, 4))::int as y from ugd_tebligler where id ~ '^[0-9]{4}/'`; const y = r?.y as number | null; if (!y) return null;
+  const d = new Date(Date.now() + 3 * 3600e3), now = d.getUTCFullYear();
+  if (now > y) return `Sistemdeki TAREKS listeleri ${y} yılına ait. ${now} tebliğleri 1 Ocak ${now}’de yürürlüğe girdi ve henüz sisteme yüklenmedi; sonuçları müşavirinize teyit ettirin. Yıl başından önce yola çıkan mala kısa bir süre eski tebliğ uygulanabilir.`;
+  if (now === y && d.getUTCMonth() === 11 && d.getUTCDate() >= 15) return `Sistemdeki TAREKS listeleri ${y} yılına ait. Yeni yılın tebliğleri genellikle 31 Aralık’ta yayımlanır ve 1 Ocak ${y + 1}’de başlar. Bu tarihten sonra beyanname verilecek mal için listeyi müşavirinize teyit ettirin.`;
+  return null;
+}
+
 /** GTİP'in hangi ürün güvenliği tebliği listelerinde olduğu (kesin, resmî listeden). */
 export async function ugdFor(code: string) {
   const d = digits(code);
@@ -112,7 +121,7 @@ export async function ugdFor(code: string) {
   const near = await sql`select id, r from ugd_tebligler, unnest(review) r where regexp_replace(r, '\\D', '', 'g') like ${d.slice(0, 6) + '%'}`;
   const seen = new Set<string>(); const hits: { teblig: string; name: string; birim: string | null; ek: string | null; ex: boolean; listed: string; url: string | null; notes: string | null }[] = [];
   for (const r of rows) { const k = r.id + '|' + (r.ek ?? ''); if (seen.has(k)) continue; seen.add(k); hits.push({ teblig: r.id, name: r.name, birim: r.birim, ek: r.ek, ex: r.ex, listed: r.code, url: r.source_url, notes: r.notes }); }
-  return { loaded: n, hits, near: near.map(x => `${x.id}: ${x.r}`) };
+  return { stale: await listYearNote().catch(() => null), loaded: n, hits, near: near.map(x => `${x.id}: ${x.r}`) };
 }
 
 // Bu tarihten önceki araştırmalar eski (belirsiz ifadeli) istemle yapıldı; yeniden araştırılır.
@@ -149,7 +158,7 @@ export async function obligationsFor(code: string, name: string, specs: string, 
   const d = digits(code);
   if (d.length !== 12) throw new Error('Yükümlülük araştırması için 12 haneli GTİP gerekli.');
   if (!fresh) {
-    const [c] = await sql`select * from gtip_obligations where code = ${d} and created_at > now() - interval '30 days' and created_at > ${OB_SINCE} and extra is not null order by created_at desc limit 1`;
+    const [c] = await sql`select * from gtip_obligations where code = ${d} and created_at > now() - interval '30 days' and created_at > ${OB_SINCE} and created_at >= date_trunc('year', now()) and extra is not null order by created_at desc limit 1`;
     if (c) return { items: c.items as Obligation[], sources: c.sources as { url: string; title: string }[], summary: c.summary as string, extra: c.extra as ObExtra, at: new Date(c.created_at).toISOString(), cached: true };
   }
   let items: Obligation[]; let sources: { url: string; title: string }[] = []; let summary = ''; let model = 'test-modu'; let extra: ObExtra = { standards: [], regulations: [], label: null };
@@ -158,8 +167,8 @@ export async function obligationsFor(code: string, name: string, specs: string, 
     summary = 'Test modu.';
     extra = cleanExtra({ regulations: ['2006/42/AT Makine Emniyeti Yönetmeliği'], standards: [{ code: 'EN ISO 11806-1:2022', title: 'Tarım ve orman makineleri — Taşınabilir çalı kesiciler ve çim tırpanları — Güvenlik', regulation: '2006/42/AT' }], label: { required: true, marks: ['CE', 'LWA'], fields: [{ field: 'İthalatçı unvanı ve adresi', example: 'MSY Professional', where: 'ürün üzeri', basis: '7223 s. Kanun md.7' }, { field: 'Model', example: 'TEST-1', where: 'ürün üzeri', basis: '7223 s. Kanun md.6' }], notes: 'Test modu.' } });
   } else {
-    const u = await ugdFor(d).catch(() => ({ loaded: 0, hits: [] as Awaited<ReturnType<typeof ugdFor>>['hits'] }));
-    const ugdFacts = u.loaded ? (u.hits.length ? 'KESİN BİLGİ (resmî tebliğ eki listelerinden): Bu GTİP şu ürün güvenliği tebliği listelerinde VAR, TAREKS başvurusu ZORUNLU: ' + u.hits.map(h => `ÜGD ${h.teblig} ${h.name}${h.ek ? ' ' + h.ek : ''}${h.ex ? ' (ex: yalnız tanıma uyanlar)' : ''}, denetim birimi: ${h.birim ?? '—'}`).join('; ') : `KESİN BİLGİ (resmî tebliğ eki listelerinden): Bu GTİP, ${u.loaded} adet 2026 ürün güvenliği tebliğinin hiçbirinin listesinde YOK; ithalatta TAREKS ürün güvenliği denetimi GEREKMEZ.`) : '';
+    const u = await ugdFor(d).catch(() => ({ stale: null as string | null, loaded: 0, hits: [] as Awaited<ReturnType<typeof ugdFor>>['hits'] }));
+    const ugdFacts = u.loaded ? (u.hits.length ? 'KESİN BİLGİ (resmî tebliğ eki listelerinden): Bu GTİP şu ürün güvenliği tebliği listelerinde VAR, TAREKS başvurusu ZORUNLU: ' + u.hits.map(h => `ÜGD ${h.teblig} ${h.name}${h.ek ? ' ' + h.ek : ''}${h.ex ? ' (ex: yalnız tanıma uyanlar)' : ''}, denetim birimi: ${h.birim ?? '—'}`).join('; ') : `KESİN BİLGİ (resmî tebliğ eki listelerinden): Bu GTİP, ${u.loaded} adet ürün güvenliği tebliğinin hiçbirinin listesinde YOK; ${u.stale ? 'ancak liste geçen döneme ait olabilir, TAREKS maddesini "kontrol" yaz ve müşavire teyit ettirilmesini belirt' : 'ithalatta TAREKS ürün güvenliği denetimi GEREKMEZ'}.`) : '';
     const ms = await measuresFor(d).catch(() => null);
     const mFacts = ms ? measureFacts(ms) : '';
     const q = `${ugdFacts ? ugdFacts + '\n' : ''}${mFacts ? mFacts + '\n' : ''}${ugdFacts || mFacts ? 'Bu kesin bilgileri tekrar sorgulama; ilgili maddeleri (TAREKS, damping, korunma, gözetim, ölçü aletleri) aynen bu bilgilere göre "zorunlu"/"yok" yaz ve kaynak olarak "Sistemdeki resmî liste: <liste adı>" yaz.\n\n' : ''}${KILAVUZ_RULE}\n\n${GARANTI_RULE}\n\n${ETIKET_RULE}\n\nGTİP: ${dotted(d)}\nÜrün: ${name}\nTeknik özellikler: ${specs || '—'}\nMenşe: Çin Halk Cumhuriyeti\n\nBu ürünü Türkiye'ye ithal ederken güncel (${new Date().getFullYear()}) mevzuata göre gereken belge, izin ve denetimleri araştır:\n- Ürün güvenliği denetimi (hangi ÜGD tebliği, TAREKS, denetim kuruluşu: TSE vb.)\n- CE işareti, uygunluk beyanı ve hangi yönetmelikler (makine, EMC, LVD, gürültü, emisyon vb.)\n- Ölçüm/test raporu gereklilikleri (ör. gürültü ölçümü, egzoz emisyonu)\n- Türkçe kullanım kılavuzu, garanti belgesi, satış sonrası hizmet\n- Çin menşei için damping, gözetim veya ek mali yükümlülük\n- Varsa diğer izin/lisanslar\n- Uygunluk beyanında (Declaration of Conformity) yer alması gereken yönetmelikler ve uyumlaştırılmış standartlar (EN/EN ISO/EN IEC numarası ve kısa Türkçe konusu; ürün CE kapsamında değilse boş liste)\n- Ürün etiketi gereksinimleri: etiket zorunlu mu; ÜRÜNÜN ÜZERİNDE (ürün etiketi/plakası) ve KOLİ (dış ambalaj) ÜZERİNDE bulunması gereken bilgiler AYRI AYRI (where alanı) ve işaretler (CE, AEEE çöp kutusu, LWA gürültü, M metroloji vb.)\nKURALLAR: Her madde için kesin karar ver: "zorunlu" veya "yok". "kontrol" yalnızca resmî kaynakta hiç bilgi bulunamazsa kullanılır ve detail içinde neden belirsiz olduğunu tek cümleyle yaz. "Kontrol edilmeli/doğrulanmalı" gibi ifadeleri kullanma. Gümrük vergisi, ilave gümrük vergisi ve KDV oranlarını YAZMA (sistem bunları resmî tablolardan ayrıca hesaplıyor). Türkçe kılavuz ve garanti belgesi maddelerini yukarıdaki yönetmelik kurallarına göre kesin karara bağla (istisna/listede olup olmadığını belirt). Kaynak alanına "kullanıcı tarafından verilen bilgi" gibi ifadeler YAZMA; gerçek kaynağı yaz (ör. "Garanti Belgesi Yönetmeliği Ek-1, madde 12.1"). Standartlarda yalnız gerçekten var olan, ürüne uygulanan standartları yaz; uydurma. Etiket alanlarında "example" için ürüne uygun örnek değer yaz (ithalatçı için "MSY Professional" kullan; bilinmeyen değerleri "…" bırak). Kısa ve net yaz.\nSonunda yalnızca şu JSON'u ver: {"items":[{"title":string,"status":"zorunlu"|"kontrol"|"yok","detail":string,"source":string,"url":string}],"summary":string,"regulations":[string],"standards":[{"code":string,"title":string,"regulation":string,"note":string}],"label":{"required":boolean,"marks":[string],"fields":[{"field":string,"example":string,"where":"ürün üzeri"|"koli"|"ürün ve koli"|"kılavuz","basis":string}],"notes":string}}`;

@@ -37,7 +37,7 @@ export function compareDoC(ref: AnyRec, cur: AnyRec, fileModels: string[]): DRow
 
   // Direktifler
   const rd = new Map(list(ref.directives).map(d => [dirKey(d), d])), cd = new Map(list(cur.directives).map(d => [dirKey(d), d]));
-  const dRem = [...rd.keys()].filter(k => !cd.has(k)), dAdd = [...cd.keys()].filter(k => !rd.has(k));
+  const dRem = [...rd.keys()].filter(k => !cd.has(k) && !(k === '2006/42' && cd.has('2023/1230'))), dAdd = [...cd.keys()].filter(k => !rd.has(k));
   if (rd.size || cd.size) out.push(dRem.length ? { label: 'Direktifler', status: 'bad', note: `Önceki onaylı beyandaki şu direktif(ler) yenisinde yok: ${join(dRem.map(k => rd.get(k)!))}.` + (dAdd.length ? ` Eklenen: ${join(dAdd.map(k => cd.get(k)!))}.` : '') }
     : dAdd.length ? { label: 'Direktifler', status: 'warn', note: `Yeni eklenen direktif(ler): ${join(dAdd.map(k => cd.get(k)!))}.` }
     : { label: 'Direktifler', status: 'ok', note: `Aynı: ${join([...cd.values()])}` });
@@ -92,7 +92,7 @@ function requiredRow(ce: AnyRec, fileModels: string[], prodDirs: Record<string, 
   for (const m of inFile) for (const d of prodDirs[m] ?? []) { const k = dirKey(d); const e = need.get(k) ?? { d, models: [] }; e.models.push(m); need.set(k, e); }
   if (!need.size) return null;
   const have = new Set(list(ce.ai_data?.directives).map(dirKey));
-  const miss = [...need.entries()].filter(([k]) => !have.has(k));
+  const miss = [...need.entries()].filter(([k]) => !have.has(k) && !(k === '2006/42' && have.has('2023/1230')));   // yeni makine yönetmeliği eskisinin yerine geçer
   return miss.length ? { label: 'Zorunlu direktifler', status: 'bad', note: `Ürün kartında zorunlu olarak tanımlı ama beyanda olmayan: ${miss.map(([, v]) => `${v.d} (${v.models.join(', ')})`).join('; ')}.` }
     : { label: 'Zorunlu direktifler', status: 'ok', note: `Ürün kartındaki ${need.size} zorunlu direktifin hepsi beyanda var.` };
 }
@@ -113,8 +113,8 @@ export const prodDirMap = (rows: { model: string; required_directives: string[] 
 /** Tek belge sayfası için (geriye dönük ad). */
 export const ceAgainstApproved = (docs: AnyRec[], approved: AnyRec[], fileModels: string[], prodDirs: Record<string, string[]> = {}): DocCompare | null => ceCompareAll(docs, approved, fileModels, prodDirs)[0] ?? null;
 
-export type CeCoverage = { model: string; doc: { id: string; name: string } | null; pending: boolean };
+export type CeCoverage = { model: string; doc: { id: string; name: string } | null; pending: boolean; opt?: boolean };
 /** Sertifika gerektiren her model için: bu dosyada o modelin uygunluk beyanı var mı? */
 export function ceCoverage(items: AnyRec[], docs: AnyRec[]): CeCoverage[] {
-  return modelSlots(items, docs).map(x => ({ model: x.model, doc: x.slots.UB.docs[0] ?? null, pending: x.slots.UB.pending }));
+  return modelSlots(items, docs).map(x => ({ model: x.model, doc: x.slots.UB.docs[0] ?? null, pending: x.slots.UB.pending, opt: x.slots.UB.opt }));
 }

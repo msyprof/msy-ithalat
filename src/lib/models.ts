@@ -22,7 +22,9 @@ export const coversModel = (list: unknown, m: string) => (Array.isArray(list) ? 
 type Rec = Record<string, any>;
 export type Slot = 'CE' | 'UB' | 'urun' | 'koli';
 export type SlotDoc = { id: string; name: string; status: string; mismatch: boolean };
-export type SlotCell = { docs: SlotDoc[]; pending: boolean };
+export type SlotCell = { docs: SlotDoc[]; pending: boolean; opt?: boolean };
+/** Yalnızca pil tebliğine (ÜGD …/15, Ticaret Bakanlığı) tabi aküler: CE belgesi ve uygunluk beyanı ithalatta aranmaz. 8507.60.00.00.40 ayrıca CE tebliğindedir. */
+export const batteryOnly = (gtip: unknown) => { const g = String(gtip ?? '').replace(/\D/g, ''); return /^850[67]/.test(g) && g !== '850760000040'; };
 export type ModelSlots = { model: string; slots: Record<Slot, SlotCell> };
 const isSlot = (d: Rec, s: Slot) => s === 'CE' || s === 'UB' ? d.doc_type === s : d.doc_type === 'ET' && (d.label_kind ?? (d.ai_data ? (d.ai_data.label_type === 'koli' ? 'koli' : 'urun') : null)) === s;
 /** Okunmuş belge bu modeli kapsıyor mu? */
@@ -41,11 +43,12 @@ export function modelSlots(items: Rec[], docs: Rec[]): ModelSlots[] {
       return { docs: list.map(d => ({ id: d.id, name: d.original_name, status: d.ai_status, mismatch: d.ai_status === 'okundu' && !readCovers(d, m) })),
         pending: !list.length && live.some(d => wait(d) && !(d.item_models ?? []).length && (isSlot(d, s) || (d.doc_type === 'ET' && !d.label_kind && (s === 'urun' || s === 'koli')))) };
     };
-    out.push({ model: m, slots: { CE: cell('CE'), UB: cell('UB'), urun: cell('urun'), koli: cell('koli') } });
+    const opt = batteryOnly(i.gtip);
+    out.push({ model: m, slots: { CE: { ...cell('CE'), opt }, UB: { ...cell('UB'), opt }, urun: cell('urun'), koli: cell('koli') } });
   }
   return out;
 }
-export const slotMissing = (ms: ModelSlots[], s: Slot) => ms.filter(x => !x.slots[s].docs.length && !x.slots[s].pending).map(x => x.model);
+export const slotMissing = (ms: ModelSlots[], s: Slot) => ms.filter(x => !x.slots[s].docs.length && !x.slots[s].pending && !x.slots[s].opt).map(x => x.model);
 
 /** Dosyada "tamam" sayılan belge türleri. Kalem bazlı istenenlerde her kalemin belgesi olmalı.
  *  Teslim edilmiş ve eski kayıtlarda CE ile etiket için tek belge yeterli sayılır (geriye dönük eksik çıkarılmaz). */

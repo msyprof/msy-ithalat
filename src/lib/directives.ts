@@ -1,6 +1,7 @@
 // Sık kullanılan AB direktif ve tüzükleri (ürün formunda seçenek olarak gösterilir).
 export const COMMON_DIRECTIVES: { key: string; label: string }[] = [
-  { key: '2006/42/EC', label: 'Makine (2006/42/EC)' },
+  { key: '2006/42/EC', label: 'Makine (2006/42/EC, 19.01.2027’ye kadar)' },
+  { key: '(EU) 2023/1230', label: 'Makine (EU 2023/1230, 20.01.2027’den itibaren)' },
   { key: '2014/30/EU', label: 'EMC – elektromanyetik uyumluluk (2014/30/EU)' },
   { key: '2014/35/EU', label: 'Alçak gerilim – LVD (2014/35/EU)' },
   { key: '2011/65/EU', label: 'RoHS – tehlikeli maddeler (2011/65/EU)' },
