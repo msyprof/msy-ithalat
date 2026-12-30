@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import ActionForm from '@/components/ActionForm';
 import { linkIptal, linkOlustur } from './imza-actions';
-type L = { id: string; url: string; mesaj: string; durum: string; mode: string; at: string; exp: string; acildi: string | null; gruplar: { name: string; models: string; docs: { id: string; name: string; ai: string; date: string | null }[] }[] };
+type L = { id: string; url: string; mesaj: string; durum: string; mode: string; at: string; exp: string; acildi: string | null; gruplar: { name: string; models: string; docs: { id: string; name: string; ai: string; date: string | null; gec: boolean }[] }[] };
 function Kopya({ t, label, p }: { t: string; label: string; p?: boolean }) {
   const [m, setM] = useState(''); return <button type="button" className={'btn sm' + (p ? ' p' : '')} onClick={async () => { try { await navigator.clipboard.writeText(t); setM('Kopyalandı ✓'); } catch { setM('Kopyalanamadı'); } setTimeout(() => setM(''), 2500); }}>{m || label}</button>;
 }
@@ -20,7 +20,7 @@ export default function ImzaPanel({ no, gec, gruplar, linkler }: { no: string; g
     </ActionForm>
     {linkler.map(l => <div key={l.id} className="imzl">
       <div><b>{l.at} tarihli link</b> <span className={'pill ' + (l.durum === 'aktif' ? 'ok' : 'n')}>{l.durum === 'aktif' ? `${l.exp} tarihine kadar açık` : l.durum === 'iptal' ? 'İptal edildi' : 'Süresi doldu'}</span> <span className="sml">{l.acildi ? `İlk açılış: ${l.acildi}` : 'Henüz açılmadı'}</span></div>
-      <ul>{l.gruplar.map(g => <li key={g.name + g.models}><b>{g.name}</b> <span className="sml">{g.models}</span> {g.docs.length ? g.docs.map(d => <span key={d.id}> <a href={`/belgeler/${d.id}`}>{d.name}</a> <span className="sml">{d.date ? `tarihi ${d.date}` : d.ai === 'hata' ? 'okunamadı, imzalı sayılmadı' : d.ai === 'okundu' ? 'tarihi okunamadı, imzalı sayılmadı' : 'okunuyor'}</span></span>) : <span className="pill w">Bekleniyor</span>}</li>)}</ul>
+      <ul>{l.gruplar.map(g => <li key={g.name + g.models}><b>{g.name}</b> <span className="sml">{g.models}</span> {g.docs.length ? g.docs.map(d => <span key={d.id}> <a href={`/belgeler/${d.id}`}>{d.name}</a> <span className="sml">{d.date ? `tarihi ${d.date}` : d.ai === 'hata' ? 'okunamadı, imzalı sayılmadı' : d.ai === 'okundu' ? 'tarihi okunamadı, imzalı sayılmadı' : 'okunuyor'}</span>{d.gec && <> <span className="pill r">Tarih fatura veya yüklemeden sonra, kabul edilmez</span></>}</span>) : <span className="pill w">Bekleniyor</span>}</li>)}</ul>
       {l.durum === 'aktif' && <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}><Kopya t={l.mesaj} label="Mesajı kopyala (İngilizce + Çince)" p /><Kopya t={l.url} label="Yalnız linki kopyala" /><a className="btn sm" href={l.url} target="_blank" rel="noopener noreferrer">Fabrikanın göreceği sayfa</a>
         <ActionForm action={linkIptal} confirm="Bu link iptal edilsin mi? Fabrika artık açamaz; gelen belgeler dosyada kalır."><input type="hidden" name="id" value={l.id} /><input type="hidden" name="no" value={no} /><button className="btn sm">İptal et</button></ActionForm></div>}
     </div>)}

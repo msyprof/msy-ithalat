@@ -29,7 +29,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
   const istekler = await sql`select * from imza_istekleri where file_id = ${d.f.id} order by created_at desc limit 5` as unknown as (Istek & { created_at: Date; opened_at: Date | null })[];
   const linkler = []; for (const i of istekler) { const g = await gelenler(i.id), url = imzaUrl(i.id), aktif = !i.revoked_at && new Date(i.expires_at) > new Date();
     linkler.push({ id: i.id, url: aktif ? url : '', mesaj: aktif ? mesaj(i.mode, url, i.gruplar.map(x => x.name)) : '', durum: i.revoked_at ? 'iptal' : aktif ? 'aktif' : 'bitti', mode: i.mode, at: gun(i.created_at), exp: gun(i.expires_at), acildi: i.opened_at ? gun(i.opened_at) : null,
-      gruplar: i.gruplar.map(x => ({ name: x.name, models: x.models.join(', '), docs: (g[x.key] ?? []).map(y => ({ id: y.id, name: y.name, ai: y.ai, date: y.date ? trDate(y.date) : null })) })) }); }
+      gruplar: i.gruplar.map(x => ({ name: x.name, models: x.models.join(', '), docs: (g[x.key] ?? []).map(y => ({ id: y.id, name: y.name, ai: y.ai, date: y.date ? trDate(y.date) : null, gec: !!(y.date && cur?.window.hi && y.date > cur.window.hi) })) })) }); }
   return (<>
     <PageHead title={<>Uygunluk beyanı taslakları <span style={{ fontWeight: 500, color: 'var(--mu)' }}>· {no}</span></>} sub="Aynı tür ürünün bütün modelleri tek beyanda toplanır. Taslağı üretici kontrol edip imzalar.">
       <Link className="btn" href={`/dosyalar/${no}?sekme=tse`}>← TSE / Gümrük belgeleri</Link></PageHead>
