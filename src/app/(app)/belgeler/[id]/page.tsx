@@ -7,6 +7,7 @@ import ActionForm from '@/components/ActionForm';
 import ExtractEditor from './ExtractEditor';
 import { rereadDoc, approveDoc, unapproveDoc, changeDocType, setDocModels } from '../actions';
 import { ceAgainstApproved, prodDirMap } from '@/lib/doccompare';
+import SilBtn from '@/components/SilBtn';
 import DocCompareView from '@/components/DocCompare';
 import { docType, fmtNum, DOC_TYPES } from '@/lib/domain';
 import { aiProvider } from '@/lib/ai';
@@ -29,7 +30,8 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   }
   return (<>
     <PageHead title={docType(d.doc_type)?.label ?? d.doc_type} sub={<>{d.original_name} · <Link href={`/dosyalar/${d.file_no}?sekme=belgeler`}>{d.file_no}</Link></>}>
-      <a className="btn" href={`/belge/${d.id}`} target="_blank" rel="noopener">Belgeyi aç</a><a className="btn" href={`/belge/${d.id}?indir=1`}>İndir</a></PageHead>
+      <a className="btn" href={`/belge/${d.id}`} target="_blank" rel="noopener">Belgeyi aç</a><a className="btn" href={`/belge/${d.id}?indir=1`}>İndir</a><SilBtn id={d.id} name={d.original_name} back={`/belgeler/${d.id}`} others={(d.item_models as string[]).length > 1 ? d.item_models as string[] : []} geri={!!d.deleted_at} /></PageHead>
+    {/^image\//.test(d.mime) && <div className="card" style={{ marginBottom: 16, textAlign: 'center' }}><a href={`/belge/${d.id}`} target="_blank" rel="noopener noreferrer"><img src={`/belge/${d.id}`} alt={d.original_name} style={{ maxWidth: '100%', maxHeight: 460 }} /></a></div>}
     <div className="g2" style={{ gridTemplateColumns: 'minmax(0,1.6fr) minmax(0,1fr)' }}>
       <div className="card"><h2>Yapay zekânın okuduğu bilgiler {d.ai_data?._duzeltildi && <span className="pill w">Elle düzeltildi</span>}</h2>
         {d.ai_status === 'okundu' && d.ai_data ? <><p className="sml muted" style={{ marginTop: -6 }}>Yanlış okunan bir değer varsa düzeltip kaydedin; karşılaştırmalar düzeltilmiş değerle yapılır ve düzeltme işlem kaydına yazılır.</p><ExtractEditor id={d.id} data={d.ai_data} /></>
@@ -50,7 +52,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
       <div className="card"><h2>Belge bilgileri</h2><dl className="kv">
         <dt>Dosya adı</dt><dd style={{ overflowWrap: 'anywhere' }}>{d.original_name}</dd><dt>Tür</dt><dd>{d.mime}</dd><dt>Boyut</dt><dd>{fmtNum(Number(d.size_bytes) / 1024)} KB</dd>
         <dt>Yüklenme</dt><dd>{new Intl.DateTimeFormat('tr-TR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Istanbul' }).format(d.uploaded_at)}</dd>
-        <dt>Kaynak</dt><dd>{d.source !== 'aktarim' && d.source_path ? d.source_path : d.source === 'aktarim' ? `Eski kayıt aktarımı${d.source_path ? ' · ' + d.source_path : ''}` : 'Yükleme'}</dd>
+        <dt>Kaynak</dt><dd>{d.source === 'imza_linki' ? 'Fabrika linki' : d.source === 'taslak' ? 'İmzasız taslak (elle yüklendi)' : String(d.source_path ?? '').startsWith('istenen:') ? 'Yükleme' : d.source !== 'aktarim' && d.source_path ? d.source_path : d.source === 'aktarim' ? `Eski kayıt aktarımı${d.source_path ? ' · ' + d.source_path : ''}` : 'Yükleme'}</dd>
         <dt>Parmak izi</dt><dd className="sml" style={{ overflowWrap: 'anywhere' }}>{d.sha256}</dd>
         <dt>Okuyan</dt><dd>{d.ai_model ?? '—'}{d.ai_confidence != null && ` · güven %${Math.round(Number(d.ai_confidence) * 100)}`}</dd></dl>
         {kalem.length > 0 && <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid var(--ln)' }}><b className="sml">Bu belge hangi kalem için?</b>

@@ -21,6 +21,8 @@ import { updateShipment, saveItems, changeStatus, updateCustoms } from '../actio
 import { savePayment } from '@/app/(app)/odemeler/actions';
 import Gerekenler from './beyan/Gerekenler';
 import { decide } from '@/app/(app)/kontrol/actions';
+import BelgeAc from '@/components/BelgeAc';
+import Etiketler from './Etiketler';
 import { trashDoc, restoreDoc } from '@/app/(app)/belgeler/actions';
 import { ACTION_LABELS } from '@/lib/audit';
 import { STATUS, CUSTOMS, DOC_TYPES, docType, missingFor, costInput, fmtUsd, fmtDate, fmtNum, num, daysUntil, containerValid } from '@/lib/domain';
@@ -86,7 +88,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
       const k = ok ? 'y' : !t.required ? 'l' : t.stage <= f.status ? 'x' : t.stage === f.status + 1 ? 's' : 'l';
       const eksik = per && A.slots.length ? (per === 'ET' ? A.slots.reduce((n, r) => n + (['urun', 'koli'] as const).filter(z => !r.slots[z].docs.length && !r.slots[z].pending).length, 0) : A.slots.filter(r => !r.slots[per].docs.length && !r.slots[per].pending && !r.slots[per].opt).length) : 0;
       const files = list.map(x => <div key={x.id} className="sml" style={{ marginTop: 6, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-            <a href={`/belge/${x.id}`} target="_blank" rel="noopener">{x.original_name}</a><span className="muted">{size(Number(x.size_bytes))}</span>
+            <BelgeAc id={x.id} name={x.original_name} /><span className="muted">{size(Number(x.size_bytes))}</span>
             {x.ai_status === 'okunuyor' && Date.now() - new Date(x.uploaded_at).getTime() > 600_000 ? <span className="pill r">Okuma yarıda kaldı</span> : <span className={`pill ${AI_PILL[x.ai_status][0]}`}>{AI_PILL[x.ai_status][1]}</span>}
             {x.ai_status !== 'desteklenmiyor' ? <Link href={`/belgeler/${x.id}`}>Okunan bilgiler</Link> : x.mime === 'application/vnd.ms-excel' ? <Link href={`/belgeler/${x.id}`}>Eski Excel biçimi — okunamadı</Link> : null}
             <ActionForm action={trashDoc} confirm="Belge çöp kutusuna taşınsın mı? (Geri alınabilir)"><input type="hidden" name="id" value={x.id} /><input type="hidden" name="back" value={`/dosyalar/${no}`} /><button className="btn sm">Sil</button></ActionForm>
@@ -98,8 +100,8 @@ export default async function Page({ params, searchParams }: { params: Promise<{
           <div className="rn"><div className="rt"><div><b>{t.label}</b><span>{t.why}</span></div>
             <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>{eksik > 0 ? <span className={'pill ' + (k === 'x' ? 'r' : k === 's' ? 'w' : 'n')}>{eksik} belge eksik</span> : ok ? <span className="pill ok">Tamam</span> : !list.length ? <span className={'pill ' + (k === 'x' ? 'r' : 'n')}>Yüklenmedi</span> : null}
               <UploadButton no={no} type={t.code} label="Toplu yükle" multiple /></div></div>
-            <ModelSlots no={no} late={k === 'x' || k === 's'} type={per} rows={A.slots} prior={per === 'CE' ? prior : undefined} names={Object.fromEntries(items.map(i => [String(i.model), i.description ?? '']))} extra={per === 'UB' ? cePill : undefined} />
-            {list.length > 0 && <details open={lone > 0 || !A.slots.length}><summary>Yüklenen {list.length} dosya{lone > 0 ? ` (${lone} tanesi hiçbir kalemle eşleşmedi)` : ''}</summary>{files}</details>}</div>
+            {per === 'ET' && A.slots.length ? <Etiketler no={no} rows={A.slots} names={Object.fromEntries(items.map(i => [String(i.model), i.description ?? '']))} /> : <ModelSlots no={no} late={k === 'x' || k === 's'} type={per} rows={A.slots} prior={per === 'CE' ? prior : undefined} names={Object.fromEntries(items.map(i => [String(i.model), i.description ?? '']))} extra={per === 'UB' ? cePill : undefined} />}
+            {list.length > 0 && (per !== 'ET' || lone > 0 || !A.slots.length) && <details open={lone > 0 || !A.slots.length}><summary>Yüklenen {list.length} dosya{lone > 0 ? ` (${lone} tanesi hiçbir kalemle eşleşmedi)` : ''}</summary>{files}</details>}</div>
         </div>);
       }
       return (<div key={t.code} className={`rq ${k}`}><em>{ok ? '✓' : k === 'x' ? '!' : ''}</em>
@@ -113,7 +115,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
       <div className="card"><h2 style={{ display: 'flex', justifyContent: 'space-between' }}>Yüklenmesi gereken belgeler <span className={'pill ' + (missing.length ? 'r' : 'ok')}>{done}/{req} yüklendi</span></h2>
         <div className="rbar"><i style={{ width: `${done / req * 100}%` }} /></div>
         <p className="sml muted" style={{ margin: '8px 0 0' }}>{missing.length ? <b style={{ color: 'var(--rk)' }}>{missing.length} belge şu anki aşama ({STATUS[f.status]}) için eksik. </b> : 'Şu anki aşama için zorunlu belgeler tamam. '}{nextMissing.length ? `“${STATUS[f.status + 1]}” aşaması için ${nextMissing.length} belge daha gerekecek.` : ''} Dosyalar tarayıcınızdan şifreli bağlantıyla yüklenir, depoda ayrıca şifrelenir. En fazla 25 MB; PDF, JPG, PNG, WEBP, XLSX/XLS, DOCX.</p>
-        {STATUS.map((s, i) => { const rs = DOC_TYPES.filter(t => (t.required || t.code === 'MS') && t.stage === i); return rs.length ? <div key={s}><div className="rg">“{s}” aşaması için</div>{rs.map(row)}</div> : null; })}
+        {STATUS.map((s, i) => { const rs = DOC_TYPES.filter(t => (t.required || t.code === 'MS' || t.code === 'SG' || t.code === 'BD') && t.stage === i); return rs.length ? <div key={s}><div className="rg">“{s}” aşaması için</div>{rs.map(row)}</div> : null; })}
       </div>
       <div className="card" style={{ marginTop: 16 }}><h2 style={{ display: 'flex', justifyContent: 'space-between' }}>Ek belgeler <UploadButton no={no} type="EK" label="+ Ek belge yükle" /></h2>
         {docs.filter(x => x.doc_type === 'EK').map(x => <div key={x.id} className="sml" style={{ display: 'flex', gap: 8, padding: '6px 0', alignItems: 'center' }}><a href={`/belge/${x.id}`} target="_blank" rel="noopener">{x.original_name}</a><span className="muted">{size(Number(x.size_bytes))}</span>

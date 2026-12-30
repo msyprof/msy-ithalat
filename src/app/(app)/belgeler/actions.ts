@@ -69,7 +69,7 @@ export async function trashDoc(_: AState, fd: FormData): Promise<AState> {
   const id = s(fd, 'id', 40), back = s(fd, 'back', 40);
   const r = await sql`update documents set deleted_at = now(), deleted_by = ${c.me.id} where id = ${id} and deleted_at is null returning doc_type, original_name`;
   if (r.length) await c.log('belge_silindi', { belge: id, ad: r[0].original_name });
-  revalidatePath(back.startsWith('/') ? back : '/belgeler');
+  revalidatePath(back.startsWith('/') ? back : '/belgeler'); revalidatePath('/dosyalar/[no]', 'page');
   return { ok: 'Belge çöp kutusuna taşındı; dilediğiniz zaman geri alabilirsiniz.' };
 }
 export async function restoreDoc(_: AState, fd: FormData): Promise<AState> {

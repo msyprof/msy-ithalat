@@ -184,3 +184,10 @@ textarea.fi{min-height:80px;width:100%}
 .imzp h3{font-size:15px;margin:18px 0 4px}
 .gerek{margin-bottom:12px}
 .gerek summary{cursor:pointer;padding:8px 0}
+.lnkb{border:0;background:none;padding:0;color:inherit;text-decoration:underline;cursor:pointer;text-align:left;overflow-wrap:anywhere}
+.resim{border:0;border-radius:10px;padding:14px;max-width:min(1100px,96vw);max-height:94vh}.resim::backdrop{background:rgba(0,0,0,.6)}.resim img{display:block;max-width:100%;max-height:78vh;margin:0 auto}
+.resim .rb{display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:10px;flex-wrap:wrap}.resim .rb b{overflow-wrap:anywhere}
+.rq .rn .etk{margin-top:10px;color:var(--ink)}.rq .rn .etk b{display:inline}.rq .rn .etk span{color:inherit;display:inline}.etk .etk2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.etk .etk2>div{display:flex;gap:12px;align-items:center;background:var(--bg);border-radius:8px;padding:12px}.etk svg{width:64px;flex:none}.etk .etk2 span{display:block!important;font-size:13px}
+.etk h4{margin:16px 0 2px;font-size:15px}.etk p{margin:0 0 6px}.etk ul{list-style:none;margin:0;padding:0}.etk li{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:9px 2px;border-top:1px solid var(--ln);flex-wrap:wrap}.etk small{color:var(--mu)}.etk summary{cursor:pointer;padding:12px 0 6px}.etk .etm{border-top:1px solid var(--ln);padding:8px 0}
+@media(max-width:640px){.etk .etk2{grid-template-columns:minmax(0,1fr)}}
+.rq .rn .etk b,.rq .rn .etk strong{color:var(--ink)}

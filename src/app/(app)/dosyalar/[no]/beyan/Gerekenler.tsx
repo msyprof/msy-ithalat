@@ -2,6 +2,7 @@ import UploadButton from '@/components/UploadButton';
 import { dirKey } from '@/lib/directives';
 import type { CustomsPack } from '@/lib/customs-docs';
 import Link from 'next/link';
+import SilBtn from '@/components/SilBtn';
 import Karar from './Karar';
 
 type Doc = { id: string; original_name: string; doc_type: string; source_path: string | null; ai_status: string; item_models: string[] | null };
@@ -28,7 +29,7 @@ export default function Gerekenler({ no, P, docs, kararlar, adres, eta, status, 
   for (const s of [...P.tse, ...P.bat, ...P.ekstra, ...P.gumruk]) {
     const a = ADIM.find(x => x[0].test(s.title)); if (!a || seen.has(a[1] + a[2]) || s.status === 'var' || s.status === 'gerekmez') continue; seen.add(a[1] + a[2]);
     const mark = slug(a[2]);
-    if (a[1] === 'BD') { for (const [t, n] of [['KD', 'Kapora dekontu'], ['BD', 'Bakiye dekontu']]) if (!has(t)) zor.push({ k: t, type: t, name: n, hint: s.why, kim: 'Bankanız', models: [] }); continue; }
+    if (a[1] === 'BD') { for (const [t, n] of [['KD', 'Kapora dekontu'], ['BD', 'Bakiye dekontu']]) if (!has(t)) (t === 'BD' ? belki : zor).push({ k: t, type: t, name: n, hint: s.why, kim: 'Bankanız', models: [] }); continue; }
     if (s.status === 'kontrol') { if (!var_(mark)) belki.push({ k: mark, type: a[1], name: a[2], hint: s.why, kim: '', models: [], mark }); }
     else (a[1] === 'VI' && status < 3 ? belki : zor).push({ k: a[1], type: a[1], name: a[2], hint: s.why, kim: a[1] === 'VI' ? 'Acenta' : a[1] === 'SG' ? 'Sigortacınız' : a[1] === 'BL' ? 'Fabrika veya acenta' : 'Fabrika', models: [] });
   }
@@ -43,7 +44,7 @@ export default function Gerekenler({ no, P, docs, kararlar, adres, eta, status, 
   const satir = (r: Row, i: number) => {
     const gelen = r.dir ? docs.filter(d => d.source_path === 'istenen:' + r.dir && (d.item_models ?? []).some(m => r.models.includes(m))) : [];
     return (<tr key={r.k}><td><b>{i + 1}. {r.name}</b> <span className="sml">{r.kim}{r.models.length ? `: ${r.models.join(', ')}` : ''}</span><div className="sml muted">{r.hint}</div>
-      {gelen.map(d => <div key={d.id} className="sml" style={{ color: d.ai_status === 'okundu' || d.ai_status === 'hata' ? 'var(--rk)' : undefined }}><a href={`/belgeler/${d.id}`}>{d.original_name}</a>: {d.ai_status === 'okundu' ? 'okundu, ama bu konunun raporu olduğu anlaşılmadı veya rapor eksik. Doğru belgeyi yükleyin.' : d.ai_status === 'hata' ? 'okunamadı. Belgenin sayfasından yeniden okutun.' : 'okunuyor.'}</div>)}</td>
+      {gelen.map(d => <div key={d.id} className="sml" style={{ color: d.ai_status === 'okundu' || d.ai_status === 'hata' ? 'var(--rk)' : undefined }}><a href={`/belgeler/${d.id}`}>{d.original_name}</a>: {d.ai_status === 'okundu' ? 'okundu, ama bu konunun raporu olduğu anlaşılmadı veya rapor eksik. Doğru belgeyi yükleyin.' : d.ai_status === 'hata' ? 'okunamadı. Belgenin sayfasından yeniden okutun.' : 'okunuyor.'} <SilBtn id={d.id} name={d.original_name} back={`/dosyalar/${no}/beyan`} /></div>)}</td>
       <td><div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}><UploadButton no={no} type={r.type} models={r.models} kind={r.kind} konu={r.mark ? 'istenen:' + r.mark : undefined} label="Yükle" primary aria={`${r.name} ${r.models.join(', ')} yükle`} />{r.mark && <Karar no={no} k={'belgem:' + r.mark} label={r.dir ? 'Belge bende var' : 'Bende var / gerekmiyor'} />}</div></td></tr>);
   };
   // Üç başlık: fabrikadan gelecek uygunluk belgeleri, ticari ve gümrük belgeleri, etiketler

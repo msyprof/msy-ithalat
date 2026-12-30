@@ -1,6 +1,7 @@
 'use client';
 import { useState } from 'react';
 import UploadButton from '@/components/UploadButton';
+import SilBtn from '@/components/SilBtn';
 import ActionForm from '@/components/ActionForm';
 import { linkIptal, linkOlustur } from './imza-actions';
 type L = { id: string; url: string; mesaj: string; durum: string; mode: string; at: string; exp: string; acildi: string | null; gruplar: { name: string; models: string; docs: { id: string; name: string; ai: string; signed: boolean; date: string | null; gec: boolean }[] }[] };
@@ -21,7 +22,7 @@ export default function ImzaPanel({ no, gec, gruplar, linkler }: { no: string; g
     </ActionForm>
     <h3>Kendiniz indirin, kendiniz yükleyin</h3>
     <table className="t"><tbody>{gruplar.map(g => <tr key={g.key}><td><b>{g.name}</b> <span className="sml">{g.models}</span>
-      {g.belgeler.map(d => <div key={d.id} className="sml"><a href={`/belge/${d.id}`} target="_blank" rel="noopener noreferrer">{d.name}</a> <span className={'pill ' + (d.taslak || d.imzasiz ? 'w' : 'ok')}>{d.taslak ? 'İmzasız taslak' : d.imzasiz ? 'İmza görünmüyor, imzalı sayılmadı' : 'İmzalı'}</span></div>)}</td>
+      {g.belgeler.map(d => <div key={d.id} className="sml" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginTop: 4 }}><a href={`/belge/${d.id}`} target="_blank" rel="noopener noreferrer">{d.name}</a> <span className={'pill ' + (d.taslak || d.imzasiz ? 'w' : 'ok')}>{d.taslak ? 'İmzasız taslak' : d.imzasiz ? 'İmza görünmüyor, imzalı sayılmadı' : 'İmzalı'}</span><SilBtn id={d.id} name={d.name} back={`/dosyalar/${no}/beyan`} others={gruplar.filter(q => q.key !== g.key && q.belgeler.some(y => y.id === d.id)).map(q => q.name)} /></div>)}</td>
       <td><div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>{!g.bos && <a className="btn sm" aria-label={`${g.name}: taslak PDF indir`} href={`/dosyalar/${encodeURIComponent(no)}/beyan/pdf?g=${encodeURIComponent(g.key)}`}>Taslağı indir</a>}<UploadButton no={no} type="UB" models={g.liste} label="İmzalıyı yükle" aria={`${g.name}: imzalı declaration yükle`} primary /><UploadButton no={no} type="EK" models={g.liste} taslak label="İmzasız yükle" aria={`${g.name}: imzasız taslak yükle`} /></div></td></tr>)}</tbody></table>
     <p className="sml muted">İmzasız yüklediğiniz belge dosyada taslak olarak saklanır. TSE ve gümrük listesinde imzalı declaration yerine geçmez.</p>
     {linkler.map(l => <div key={l.id} className="imzl">
