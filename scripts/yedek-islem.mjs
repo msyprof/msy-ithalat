@@ -78,7 +78,7 @@ try {
     const result = { tablolar: TABLES.map(([t, ad]) => ({ t, ad, once: before[t], sonra: after[t] })), belgeler: (rf.stdout ?? '').trim().split('\n').pop() };
     // İşlem kaydı ve işlem geçmişi yedekteki hâline döndüğü için bu geri yüklemeyi yeniden yaz
     const [n] = await live`insert into msy.backup_runs (kind, artifact_id, artifact_date, status, result, message, requested_by, requested_email, gh_run_url, created_at, finished_at)
-      values ('geri_yukle', ${artId}, ${artDate}, 'bitti', ${live.json(result)}, ${'Veritabanı yedeğe döndürüldü. Önceki hâlin yedeği iş akışında “geri-yukleme-oncesi” adıyla 90 gün saklanıyor.'}, ${keep.requested_by && (await live`select 1 from msy.users where id = ${keep.requested_by}`).length ? keep.requested_by : null}, ${keep.requested_email}, ${runUrl}, ${keep.created_at}, now()) returning id`;
+      values ('geri_yukle', ${artId}, ${artDate}, 'bitti', ${live.json(result)}, ${'Veritabanı yedeğe döndürüldü. Önceki hâlin yedeği iş akışında “geri-yukleme-oncesi” adıyla 45 gün saklanıyor.'}, ${keep.requested_by && (await live`select 1 from msy.users where id = ${keep.requested_by}`).length ? keep.requested_by : null}, ${keep.requested_email}, ${runUrl}, ${keep.created_at}, now()) returning id`;
     await live`insert into msy.audit_log (action, user_email, detail) values ('yedekten_geri_yuklendi', ${keep.requested_email}, ${live.json({ yedek_tarihi: artDate, kayit: n.id, is: runUrl })})`;
     rowId = null;
   }

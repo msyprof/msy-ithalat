@@ -48,7 +48,7 @@ export default function RestorePanel({ backups, listErr, sel, runs, lastDrill, k
 
     {danger && b && <div className="card" style={{ borderColor: 'var(--rk)' }}>
       <h2 style={{ color: 'var(--rk)' }}>Veritabanını {dt(b.createdAt)} tarihli yedeğe döndür</h2>
-      <p className="sml">Bu işlem <b>{dt(b.createdAt)}</b> tarihinden sonra girilen bütün kayıtları (dosyalar, ödemeler, belge kayıtları, kullanıcı değişiklikleri) geri alır. Başlamadan önce şu anki hâlin yedeği otomatik alınır ve 90 gün saklanır; yanlış yedek seçilirse ona geri dönülebilir. İşlem 5-10 dakika sürer, bu sırada site kısa süre hata verebilir. Önce “Bu yedeği dene” ile içeriğini kontrol etmeniz önerilir.</p>
+      <p className="sml">Bu işlem <b>{dt(b.createdAt)}</b> tarihinden sonra girilen bütün kayıtları (dosyalar, ödemeler, belge kayıtları, kullanıcı değişiklikleri) geri alır. Başlamadan önce şu anki hâlin yedeği otomatik alınır ve 45 gün saklanır; yanlış yedek seçilirse ona geri dönülebilir. İşlem 5-10 dakika sürer, bu sırada site kısa süre hata verebilir. Önce “Bu yedeği dene” ile içeriğini kontrol etmeniz önerilir.</p>
       <ActionForm action={requestRestoreCode} submit="1. E-postama onay kodu gönder"><input type="hidden" name="artifact_id" value={b.id} /></ActionForm>
       <div style={{ marginTop: 12 }}><ActionForm action={confirmRestore} submit="2. Geri yüklemeyi başlat" confirm="Veritabanı seçilen yedeğe döndürülecek. Emin misiniz?">
         <input type="hidden" name="artifact_id" value={b.id} />

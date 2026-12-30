@@ -1,4 +1,4 @@
-# Her gece veritabanının şifreli yedeğini alır; Supabase'ten ayrı olarak GitHub'da 90 gün saklar (isteğe bağlı: Cloudflare R2).
+# Her gece veritabanının şifreli yedeğini alır; Supabase'ten ayrı olarak GitHub'da 45 gün saklar (isteğe bağlı: Cloudflare R2).
 # Belge dosyaları da (zaten şifreli hâlleriyle) yedeklenir: her gece yalnızca yeni eklenenler, haftada bir tamamı.
 # Gerekli GitHub "Secrets": DATABASE_URL, DB_PASSWORD, BACKUP_KEY; belge yedeği için ayrıca SUPABASE_URL, SUPABASE_SECRET_KEY
 # Secrets girilmeden bu iş kendini atlar.
@@ -46,13 +46,13 @@ jobs:
       - name: Yedeği doğrula (şifre çözme + içerik okuma)
         if: steps.chk.outputs.skip != '1'
         run: node scripts/restore.mjs "$(ls yedek/*.enc | head -1)" --dogrula
-      - name: Yedeği GitHub'da sakla (şifreli, 90 gün)
+      - name: Yedeği GitHub'da sakla (şifreli, 45 gün)
         if: steps.chk.outputs.skip != '1'
         uses: actions/upload-artifact@v4
         with:
           name: veritabani-yedegi
           path: yedek/
-          retention-days: 90
+          retention-days: 45
       - name: Belge dosyalarını yedekle (şifreli hâlleriyle)
         id: belge
         if: steps.chk.outputs.skip != '1' && env.SUPABASE_SECRET_KEY != ''
@@ -65,13 +65,14 @@ jobs:
             node scripts/backup-files.mjs belge-yedegi --son-gun 8
             echo "tur=yeni" >> "$GITHUB_OUTPUT"
           fi
-      - name: Belge yedeğini GitHub'da sakla (90 gün)
-        if: steps.belge.outcome == 'success'
+      # Tam yedek gecelerinde belgeler zaten "tam-yedek" paketinin içindedir; ikinci kez saklanmaz.
+      - name: Yeni belgelerin yedeğini GitHub'da sakla (45 gün)
+        if: steps.belge.outcome == 'success' && steps.belge.outputs.tur == 'yeni'
         uses: actions/upload-artifact@v4
         with:
           name: belge-yedegi-${{ steps.belge.outputs.tur }}
           path: belge-yedegi/
-          retention-days: 90
+          retention-days: 45
       - name: Tam yedek paketini hazırla (veritabanı + tüm belgeler)
         if: steps.belge.outputs.tur == 'tam'
         run: |
@@ -87,7 +88,7 @@ jobs:
         with:
           name: tam-yedek
           path: tam-yedek/
-          retention-days: 90
+          retention-days: 45
       - name: Cloudflare R2'ye yükle (ayarlıysa)
         if: steps.chk.outputs.skip != '1' && env.R2_BUCKET != ''
         env:

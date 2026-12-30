@@ -52,9 +52,9 @@ jobs:
       - name: Geri yüklemeden önce şu anki hâlin yedeği
         if: env.ISLEM == 'geri_yukle'
         run: node scripts/backup.mjs oncesi
-      - name: Önceki hâli sakla (90 gün)
+      - name: Önceki hâli sakla (45 gün)
         if: env.ISLEM == 'geri_yukle'
         uses: actions/upload-artifact@v4
-        with: { name: 'geri-yukleme-oncesi-${{ github.run_id }}', path: oncesi/, retention-days: 90 }
+        with: { name: 'geri-yukleme-oncesi-${{ github.run_id }}', path: oncesi/, retention-days: 45 }
       - name: İşlemi yap
         run: node scripts/yedek-islem.mjs
