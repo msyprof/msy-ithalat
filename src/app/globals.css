@@ -193,3 +193,4 @@ textarea.fi{min-height:80px;width:100%}
 .rq .rn .etk b,.rq .rn .etk strong{color:var(--ink)}
 .rq .rn .etk .esle{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px;padding:10px 12px;border-radius:8px;background:var(--wb)}
 .etk .esf+.esf{border-top:1px dashed var(--ln);margin-top:6px;padding-top:6px}.rq .rn .etk .mslots [role=cell]{align-self:start}
+.lce>.sml{margin-top:3px}.lce details>div{margin-top:6px}.lce summary{cursor:pointer;padding:4px 0!important}.lce{overflow-wrap:anywhere}.rq .rn .etk .lce span.pill{display:inline-block}

@@ -5,6 +5,8 @@ import { sql } from '@/lib/db';
 import { env } from '@/lib/env';
 import { ctx, s } from '@/lib/act';
 import { uploadUrl, getRaw, delRaw, putEncrypted, getDecrypted, sniff, MAX_UPLOAD } from '@/lib/storage';
+import { sameModel } from '@/lib/models';
+import { eksikOkuma } from '@/lib/etiket-ce';
 import { aiSupportsType, aiSupportsMime, extract, withAi } from '@/lib/ai';
 import { processDocument } from '@/lib/docs';
 import { docType } from '@/lib/domain';
@@ -90,18 +92,20 @@ export async function rereadDoc(_: AState, fd: FormData): Promise<AState> {
   return r.error ? { error: 'Okunamadı: ' + r.error } : { ok: 'Belge yeniden okundu.' };
 }
 
-/** Eski etiket fotoğrafındaki bütün etiketleri okur. Mevcut okuma ve elle düzeltmeler korunur; okuma başarısızsa hiçbir şey değişmez. */
-export async function etiketAyir(id: string): Promise<{ ok?: number; error?: string }> {
+/** Eski okumada olmayan alanları tamamlar (fotoğraftaki bütün etiketler, üretici adı, voltaj). Mevcut okuma ve elle düzeltmeler korunur; okuma başarısızsa hiçbir şey değişmez. */
+export async function okumaTamamla(id: string): Promise<{ ok?: number; error?: string }> {
   const c = await ctx('belge');
-  const [d] = await sql`select id, file_id, mime, storage_key, original_name, ai_data from documents where id = ${String(id)} and doc_type = 'ET' and ai_status = 'okundu' and deleted_at is null and not (ai_data ? 'labels')`;
-  if (!d) return { ok: 0 };
+  const [d] = await sql`select id, file_id, doc_type, mime, storage_key, original_name, ai_data from documents where id = ${String(id)} and doc_type in ('ET', 'CE', 'TR') and ai_status = 'okundu' and deleted_at is null`;
+  if (!d || !eksikOkuma([{ ...d, ai_status: 'okundu' }]).length) return { ok: 0 };
   try {
     const buf = await getDecrypted(d.storage_key);
-    const { data } = await withAi({ ref: 'ET etiket ayırma', file_id: d.file_id, user_id: c.me.id }, () => extract('ET', buf, d.mime));
-    const labels = Array.isArray(data.labels) ? data.labels : [];
-    await sql`update documents set ai_data = ai_data || ${sql.json({ labels } as never)} where id = ${d.id}`;
-    await c.log('etiket_ayrildi', { belge: d.id, ad: d.original_name, modeller: labels.map((l: { model?: string }) => l?.model ?? null) });
-    revalidatePath('/dosyalar/[no]', 'page'); return { ok: labels.length };
+    const { data } = await withAi({ ref: `${d.doc_type} okuma tamamlama`, file_id: d.file_id, user_id: c.me.id }, () => extract(d.doc_type, buf, d.mime));
+    type L = Record<string, unknown>; const yeni = (Array.isArray(data.labels) ? data.labels : []) as L[], eski = d.ai_data.labels as L[] | undefined;
+    const ek: L = d.doc_type === 'ET' ? { manufacturer_name: data.manufacturer_name ?? null, labels: eski ? eski.map(l => { const y = yeni.find(q => sameModel(q?.model, l?.model)); return { ...l, manufacturer_name: y?.manufacturer_name ?? null, brand: l?.brand ?? y?.brand ?? null }; }) : yeni }
+      : { rated_voltage: data.rated_voltage ?? null, ...(d.ai_data.brand ? {} : { brand: data.brand ?? null }) };
+    await sql`update documents set ai_data = ai_data || ${sql.json(ek as never)} where id = ${d.id}`;
+    await c.log('okuma_tamamlandi', { belge: d.id, ad: d.original_name });
+    revalidatePath('/dosyalar/[no]', 'page'); return { ok: 1 };
   } catch (e) { return { error: String((e as Error).message).slice(0, 200) }; }
 }
 

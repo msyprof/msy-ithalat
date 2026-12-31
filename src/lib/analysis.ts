@@ -3,6 +3,7 @@ import { ceCompareAll, ceCoverage } from './doccompare';
 // Bir dosyanın tüm kontrollerini (belge karşılaştırma, ödeme, sertifika, etiket) tek yerde hesaplar.
 import { compareFile, comparePayments, type Check } from './compare';
 import { checkCertificate, checkLabel, type CItem } from './compliance';
+import { labelVsCe } from './etiket-ce';
 import { todayIst } from './domain';
 import { modelSlots, coversModel, extraLabels } from './models';
 
@@ -39,8 +40,9 @@ export function analyze(f: AnyRec, items: AnyRec[], docs: AnyRec[], payments: An
   // Aynı fotoğraftaki diğer etiketler (akü gibi): dosyadaki bir kaleme aitse kontrol edilir. Küçük yazıda okuma yanılabilir; eksik görünen kırmızı değil sarı olur
   for (const d of docs) for (const l of extraLabels(d)) if (models.some(m => coversModel(l.model, m)))
     for (const c of checkLabel(l, models, items)) label.push({ ...c, status: c.status === 'bad' ? 'warn' : c.status, docId: d.id, name: d.original_name });
+  const lce = labelVsCe(items, docs);
   const bad = checks.filter(c => c.status === 'bad');
   const open = bad.filter(c => !dec.has(c.key));
   const pendingAi = docs.filter(d => d.ai_status === 'bekliyor' || d.ai_status === 'okunuyor').length;
-  return { checks, dec, bad, open, cert, label, certBad: cert.filter(c => c.status === 'bad'), labelBad: label.filter(c => c.status === 'bad'), pendingAi, latest, docc, cov, slots, noTest, declBad };
+  return { checks, dec, bad, open, cert, label, certBad: cert.filter(c => c.status === 'bad'), labelBad: label.filter(c => c.status === 'bad'), pendingAi, latest, docc, cov, slots, noTest, declBad, lce };
 }
