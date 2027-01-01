@@ -22,7 +22,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   return new Response(new Uint8Array(buf), { headers: {
     'Content-Type': d.mime, 'Content-Length': String(buf.length),
     'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename="belge.${d.original_name.split('.').pop()?.replace(/[^a-z0-9]/gi, '') || 'bin'}"; filename*=UTF-8''${enc}`,
-    'Content-Security-Policy': "sandbox; default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; object-src 'self'",
+    // Chrome ve Edge, "sandbox" ile gelen PDF'i "sayfa engellendi" diyerek açmaz. PDF tarayıcının kendi yalıtılmış görüntüleyicisinde açılır (tür dosya içeriğinden doğrulanmıştır); diğer türlerde sandbox kalır.
+    'Content-Security-Policy': d.mime === 'application/pdf' ? "default-src 'none'; object-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'" : "sandbox; default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; object-src 'self'",
     'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, no-store',
   } });
 }
