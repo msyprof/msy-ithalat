@@ -73,8 +73,8 @@ export async function updateShipment(_: AState, fd: FormData): Promise<AState> {
   const f = await fileIdByNo(s(fd, 'no', 20));
   const dep = sn(fd, 'deposit_pct') ?? 30;
   if (!(dep >= 0 && dep <= 100)) return { error: 'Kapora oranı 0-100 arası olmalı.' };
-  const v = { title: s(fd, 'title', 200), deposit_pct: dep, container_type: opt(s(fd, 'container_type', 30)), container_no: opt(s(fd, 'container_no', 20).toUpperCase()),
-    seal_no: opt(s(fd, 'seal_no', 30)), vessel: opt(s(fd, 'vessel', 80)), pol: opt(s(fd, 'pol', 60)), pod: opt(s(fd, 'pod', 60)), incoterm: opt(s(fd, 'incoterm', 10)),
+  const v = { title: s(fd, 'title', 200), deposit_pct: dep, container_type: opt(s(fd, 'container_type', 30)), container_no: opt(s(fd, 'container_no', 200).toUpperCase()),
+    seal_no: opt(s(fd, 'seal_no', 200)), vessel: opt(s(fd, 'vessel', 80)), pol: opt(s(fd, 'pol', 60)), pod: opt(s(fd, 'pod', 60)), incoterm: opt(s(fd, 'incoterm', 10)),
     pi_no: opt(s(fd, 'pi_no', 60)), pi_date: sd(fd, 'pi_date'), etd: sd(fd, 'etd'), eta: sd(fd, 'eta'), notes: opt(s(fd, 'notes', 2000)), updated_at: sql`now()` };
   if (v.title.length < 2) return { error: 'Konu boş olamaz.' };
   await sql`update import_files set ${sql(v as never)} where id = ${f.id}`;

@@ -1,5 +1,5 @@
 // Belge karşılaştırma motoru (Aşama 6). Yapay zekâ yalnızca okur; karşılaştırmayı bu sabit kurallar yapar.
-import { containerValid, num } from './domain';
+import { containerValid, konteynerler, num } from './domain';
 
 type AnyRec = Record<string, any>;
 export type Check = { key: string; group: string; label: string; values: Record<string, string>; status: 'ok' | 'bad' | 'eksik'; note?: string };
@@ -79,11 +79,11 @@ export function compareFile(sys: { items: AnyRec[]; container_no?: string | null
   for (const c of ['PL', 'BL']) if (D[c]?.packages != null) { kv[c] = fmt(num(D[c]!.packages)) + ' koli'; ks.push(num(D[c]!.packages)); }
   if (ks.length === 2) add('koli', 'Sevkiyat', 'Koli sayısı', kv, ks[0] !== ks[1], `Packing List ${fmt(ks[0])}, B/L ${fmt(ks[1])} koli: ${fmt(Math.abs(ks[0] - ks[1]))} koli fark.`);
   const cv: Record<string, string> = {}; const cs: string[] = [];
-  for (const c of ['SİSTEM', 'CI', 'PL', 'BL']) if (D[c]?.container_no) { const v = normText(D[c]!.container_no); cv[c] = v; cs.push(v); }
+  for (const c of ['SİSTEM', 'CI', 'PL', 'BL']) if (D[c]?.container_no) { const k = konteynerler(D[c]!.container_no).sort(), v = k.length ? k.join(', ') : normText(D[c]!.container_no); cv[c] = v; cs.push(v); }
   if (cs.length > 1) add('konteyner', 'Sevkiyat', 'Konteyner no', cv, new Set(cs).size > 1, 'Konteyner numarası belgeler arasında farklı.');
-  for (const v of new Set(cs)) { const ok = containerValid(v); if (ok === false) add(`kontrolhanesi:${v}`, 'Sevkiyat', `Konteyner no kontrol hanesi (${v})`, { '': v }, true, `${v} numarasının son hanesi (kontrol hanesi) ISO 6346’ya göre hatalı; numara yanlış yazılmış olabilir.`); }
+  for (const v of new Set(cs.flatMap(x => x.split(', ')))) { const ok = containerValid(v); if (ok === false) add(`kontrolhanesi:${v}`, 'Sevkiyat', `Konteyner no kontrol hanesi (${v})`, { '': v }, true, `${v} numarasının son hanesi (kontrol hanesi) ISO 6346’ya göre hatalı; numara yanlış yazılmış olabilir.`); }
   const sv: Record<string, string> = {}; const ss: string[] = [];
-  for (const c of ['CI', 'PL', 'BL']) if (D[c]?.seal_no) { const v = normText(D[c]!.seal_no); sv[c] = v; ss.push(v); }
+  for (const c of ['CI', 'PL', 'BL']) if (D[c]?.seal_no) { const v = String(D[c]!.seal_no).split(/[,;/\s]+/).map(normText).filter(Boolean).sort().join(', '); sv[c] = v; ss.push(v); }
   if (ss.length > 1) add('muhur', 'Sevkiyat', 'Mühür no', sv, new Set(ss).size > 1, 'Mühür numarası belgeler arasında farklı.');
   for (const [k, lbl] of [['port_of_loading', 'Yükleme limanı'], ['port_of_discharge', 'Varış limanı']] as const) {
     const v: Record<string, string> = {}; const n: string[] = [];

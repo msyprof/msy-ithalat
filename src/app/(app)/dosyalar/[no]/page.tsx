@@ -33,7 +33,7 @@ import { eksikOkuma } from '@/lib/etiket-ce';
 import { extraLabels } from '@/lib/models';
 import { trashDoc, restoreDoc } from '@/app/(app)/belgeler/actions';
 import { ACTION_LABELS } from '@/lib/audit';
-import { STATUS, CUSTOMS, DOC_TYPES, docType, missingFor, costInput, fmtUsd, fmtDate, fmtNum, num, daysUntil, containerValid } from '@/lib/domain';
+import { STATUS, CUSTOMS, DOC_TYPES, docType, missingFor, costInput, fmtUsd, fmtDate, fmtNum, num, daysUntil, containerValid, konteynerler } from '@/lib/domain';
 
 const TABS = [['ozet', 'Özet'], ['kalemler', 'Ürün kalemleri'], ['belgeler', 'Belgeler'], ['kontrol', 'Kontrol'], ['odemeler', 'Ödemeler'], ['tse', 'TSE / Gümrük belgeleri'], ['gumruk', 'Gümrük'], ['maliyet', 'Maliyet'], ['gecmis', 'Geçmiş']] as const;
 const AI_PILL: Record<string, [string, string]> = { bekliyor: ['w', 'Okuma bekliyor'], okunuyor: ['w', 'Yapay zekâ okuyor'], okundu: ['ok', 'Okundu'], hata: ['r', 'Okunamadı'], desteklenmiyor: ['n', 'Arşivde'] };
@@ -58,7 +58,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
   const href = (t: string) => `/dosyalar/${no}?sekme=${t}`;
   const prods = tab === 'kalemler' ? await sql<{ model: string; description: string; gtip: string | null; unit_weight_kg: string | null; brand: string | null; specs: string | null; gtip_ok: boolean }[]>`select model, description, gtip, unit_weight_kg::text, brand, specs, (gtip_approved_at is not null) as gtip_ok from products order by model` : [];
   const logs = tab === 'gecmis' ? await sql`select at, action, detail, user_email from audit_log where detail->>'dosya' = ${no} order by at desc limit 200` : [];
-  const cv = f.container_no ? containerValid(f.container_no) : null;
+  const kn = konteynerler(f.container_no), cv = f.container_no ? (kn.length ? (kn.some(x => containerValid(x) === false) ? false : true) : containerValid(f.container_no)) : null;
   const badCount = A.open.length + A.certBad.length + A.labelBad.length + A.declBad.length;
 
   const prior: Prior = tab === 'belgeler' && f.status < 6 ? await priorCe(f.id, f.supplier_id, A.slots) : {};

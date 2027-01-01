@@ -3,7 +3,7 @@
 
 export const STATUS = ['Sipariş', 'Üretim', 'Yükleme', 'Yolda', 'Limanda', 'Gümrükte', 'Teslim edildi'] as const;
 export const CUSTOMS = ['Başlamadı', 'Varış ihbarı', 'Belgeler müşavirde', 'Beyanname tescil', 'Hat / muayene', 'Vergi ödendi', 'Çekme izni'] as const;
-export const CONTAINER_TYPES = ['1×20GP', '1×40GP', '1×40HC', '2×40HC', 'LCL (parsiyel)'];
+export const CONTAINER_TYPES = ['1×20GP', '1×40GP', '1×40HC', '2×20GP', '2×40HC', '3×40HC', '4×40HC', 'LCL (parsiyel)'];
 export const INCOTERMS = ['FOB', 'EXW', 'CFR', 'CIF', 'DAP'];
 
 export type DocType = { code: string; label: string; stage: number; why: string; required: boolean; ai: boolean };
@@ -89,6 +89,8 @@ export function landedCost(items: CostItem[], c: CostInput) {
 }
 
 /** ISO 6346 konteyner numarası kontrol hanesi doğrulaması (ör. MSKU1234565). */
+/** Bir alanda birden çok konteyner yazılabilir: "TRDU9490120, TRDU9489181". */
+export const konteynerler = (x: unknown): string[] => [...new Set([...String(x ?? '').toUpperCase().matchAll(/[A-Z]{4}[\s-]?\d{6}[\s-]?\d(?!\d)/g)].map(m => m[0].replace(/[\s-]/g, '')))];
 export function containerValid(no: string): boolean | null {
   const s = (no || '').toUpperCase().replace(/[\s-]/g, '');
   if (!/^[A-Z]{4}\d{7}$/.test(s)) return null;

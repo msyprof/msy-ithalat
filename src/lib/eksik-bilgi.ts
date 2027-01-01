@@ -1,5 +1,5 @@
 // Özet sayfası: boş kalan bilgiler, neden gerektiği ve yüklü belgede varsa değeri.
-import { fmtDate } from './domain';
+import { fmtDate, konteynerler } from './domain';
 type Rec = Record<string, any>;
 export type EksikBilgi = { k: string; ad: string; neden: string; deger: string | null; belge: string | null; simdi: boolean };
 const gun = (x: unknown) => { const t = x instanceof Date ? x.toISOString() : String(x ?? ''); return /^\d{4}-\d{2}-\d{2}/.test(t) ? t.slice(0, 10) : null; };
@@ -10,8 +10,8 @@ const son = (docs: Rec[], t: string) => docs.filter(d => d.doc_type === t && !d.
 export function belgedenDegerler(docs: Rec[]): Record<string, { v: string; belge: string }> {
   const o: Record<string, { v: string; belge: string }> = {}, B = [['BL', 'konşimento'], ['CI', 'fatura'], ['PL', 'çeki listesi']] as const;
   const al = (k: string, f: (d: Rec) => string | null, kay: readonly (readonly [string, string])[] = B) => { for (const [t, b] of kay) { const d = son(docs, t), v = d ? f(d) : null; if (v) { o[k] = { v, belge: b }; return; } } };
-  al('container_no', d => { const t = (yazi(d.container_no, 60) ?? '').toUpperCase().match(/[A-Z]{4}\s?\d{6}-?\s?\d/); return t ? t[0].replace(/[\s-]/g, '') : null; });
-  al('seal_no', d => yazi(d.seal_no, 30));
+  al('container_no', d => konteynerler(d.container_no).join(', ') || null);
+  al('seal_no', d => yazi(d.seal_no, 200)?.split(/[,;\s]+/).filter(Boolean).join(', ') ?? null);
   al('vessel', d => { const v = yazi(d.vessel, 60), y = yazi(d.voyage, 18); return v ? (y && !v.toUpperCase().includes(y.toUpperCase()) ? `${v} / ${y}` : v) : null; });
   al('pol', d => yazi(d.port_of_loading, 60)); al('pod', d => yazi(d.port_of_discharge, 60));
   al('etd', d => gun(d.shipped_on_board_date) ?? gun(d.date), [['BL', 'konşimento']]);
@@ -39,5 +39,7 @@ export function eksikBilgiler(f: Rec, items: Rec[], docs: Rec[], STATUS: readonl
   const farklar: string[] = [], n = (x: unknown) => String(x ?? '').toUpperCase().replace(/\s/g, '');
   if (f.pi_no && B.pi_no && n(f.pi_no) !== n(B.pi_no.v)) farklar.push(`Proforma no: burada “${f.pi_no}”, yüklü proformada “${B.pi_no.v}” yazıyor.`);
   if (gun(f.pi_date) && B.pi_date && gun(f.pi_date) !== B.pi_date.v) farklar.push(`Proforma tarihi: burada ${fmtDate(gun(f.pi_date))}, yüklü proformada ${fmtDate(B.pi_date.v)}.`);
+  const nk = konteynerler(bl?.container_no).length, tip = Number(String(f.container_type ?? '').match(/^(\d)×/)?.[1] ?? 0);
+  if (nk && tip && nk !== tip) farklar.push(`Konteyner tipi: burada ${f.container_type}, konşimentoda ${nk} konteyner yazıyor. Maliyet ve navlun hesabı konteyner sayısına göre değişir.`);
   return { liste, asama, farklar };
 }
