@@ -7,6 +7,7 @@ import { ctx, s, sn, sd, opt } from '@/lib/act';
 import { registerItems, autoText } from '@/lib/auto-products';
 import { nextFileNo, syncPlan, loadFile } from '@/lib/files';
 import { STATUS, CUSTOMS, missingFor, num } from '@/lib/domain';
+import { belgedenDegerler, DOLDURULUR } from '@/lib/eksik-bilgi';
 import { unseal } from '@/lib/upload-token';
 import type { Draft } from './proforma';
 import type { AState } from '@/components/ActionForm';
@@ -128,4 +129,18 @@ export async function updateCustoms(_: AState, fd: FormData): Promise<AState> {
   await c.log('gumruk_guncellendi', { dosya: f.file_no, asama: CUSTOMS[stage] });
   revalidatePath(`/dosyalar/${f.file_no}`);
   return { ok: 'Gümrük bilgileri kaydedildi.' };
+}
+
+/** Özet'teki boş kutuları yüklü konşimento, fatura ve proformadan doldurur. Dolu olan hiçbir bilgi değişmez. */
+export async function belgedenDoldur(_: AState, fd: FormData): Promise<AState> {
+  const c = await ctx('dosya'), d = await loadFile(s(fd, 'no', 20)); if (!d) return { error: 'Dosya bulunamadı.' };
+  const B = belgedenDegerler(d.docs), v: Record<string, string> = {};
+  for (const k of DOLDURULUR) if (!String((d.f as Record<string, unknown>)[k] ?? '').trim() && B[k]) v[k] = B[k].v;
+  if (!Object.keys(v).length) return { error: 'Belgelerde doldurulacak bilgi bulunamadı.' };
+  // Aynı anda elle girilmiş bir değer ezilmesin: yazarken de yalnız boş alan güncellenir
+  for (const [k, x] of Object.entries(v)) await sql`update import_files set ${sql({ [k]: x })}, updated_at = now() where id = ${d.f.id} and coalesce(${sql(k)}::text, '') = ''`;
+  await syncPlan(d.f.id);
+  await c.log('dosya_guncellendi', { dosya: d.f.file_no, belgeden: Object.keys(v) });
+  revalidatePath(`/dosyalar/${d.f.file_no}`);
+  return { ok: `${Object.keys(v).length} bilgi belgelerden dolduruldu. Kontrol edin.` };
 }

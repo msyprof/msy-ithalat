@@ -1,3 +1,4 @@
+import DosyaNo from '@/components/DosyaNo';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { requireUser } from '@/lib/auth';
@@ -35,7 +36,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
     linkler.push({ id: i.id, url: aktif ? url : '', mesaj: aktif ? mesaj(i.mode, url, i.gruplar.map(x => x.name)) : '', durum: i.revoked_at ? 'iptal' : aktif ? 'aktif' : 'bitti', mode: i.mode, at: gun(i.created_at), exp: gun(i.expires_at), acildi: i.opened_at ? gun(i.opened_at) : null,
       gruplar: i.gruplar.map(x => ({ name: x.name, models: x.models.join(', '), docs: (g[x.key] ?? []).map(y => ({ id: y.id, name: y.name, ai: y.ai, signed: y.signed, date: y.date ? trDate(y.date) : null, gec: !!(y.date && cur?.window.hi && y.date > cur.window.hi) })) })) }); }
   return (<>
-    <PageHead title={<>Uygunluk beyanı taslakları <span style={{ fontWeight: 500, color: 'var(--mu)' }}>· {no}</span></>} sub="Aynı tür ürünün bütün modelleri tek beyanda toplanır. Taslağı üretici kontrol edip imzalar.">
+    <PageHead title={<>Uygunluk beyanı taslakları <span style={{ fontWeight: 500, color: 'var(--mu)' }}>· <DosyaNo no={no} /></span></>} sub="Aynı tür ürünün bütün modelleri tek beyanda toplanır. Taslağı üretici kontrol edip imzalar.">
       <Link className="btn" href={`/dosyalar/${no}?sekme=tse`}>← TSE / Gümrük belgeleri</Link></PageHead>
     {!cur ? <div className="card"><p className="muted">Bu dosyada sertifika gerektiren kalem yok.</p></div> : <>
       <nav className="tabs no-print" style={{ flexWrap: 'wrap', overflow: 'visible' }} data-wrap>{P.drafts.map(x => <Link key={x.draft.key} href={`/dosyalar/${no}/beyan?m=${encodeURIComponent(x.draft.models[0])}`} className={x === cur ? 'on' : ''}><b>{x.draft.productName}</b> <span className="sml">{x.model}</span> {x.optional ? <span className="pill n">Zorunlu değil</span> : !x.unsigned.length ? <span className="pill ok">İmzalı var</span> : <span className="pill w">İmzalı yok{x.unsigned.length < x.draft.models.length ? `: ${x.unsigned.join(', ')}` : ''}</span>}</Link>)}</nav>

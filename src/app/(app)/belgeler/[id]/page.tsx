@@ -1,3 +1,4 @@
+import DosyaNo from '@/components/DosyaNo';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { requireUser } from '@/lib/auth';
@@ -29,7 +30,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
     cmp = ceAgainstApproved([d], approved as never, models, prodDirMap(pd as never));
   }
   return (<>
-    <PageHead title={docType(d.doc_type)?.label ?? d.doc_type} sub={<>{d.original_name} · <Link href={`/dosyalar/${d.file_no}?sekme=belgeler`}>{d.file_no}</Link></>}>
+    <PageHead title={docType(d.doc_type)?.label ?? d.doc_type} sub={<>{d.original_name} · <Link href={`/dosyalar/${d.file_no}?sekme=belgeler`}><DosyaNo no={d.file_no} /></Link></>}>
       <a className="btn" href={`/belge/${d.id}`} target="_blank" rel="noopener">Belgeyi aç</a><a className="btn" href={`/belge/${d.id}?indir=1`}>İndir</a><SilBtn id={d.id} name={d.original_name} back={`/belgeler/${d.id}`} others={(d.item_models as string[]).length > 1 ? d.item_models as string[] : []} geri={!!d.deleted_at} /></PageHead>
     {/^image\//.test(d.mime) && <div className="card" style={{ marginBottom: 16, textAlign: 'center' }}><a href={`/belge/${d.id}`} target="_blank" rel="noopener noreferrer"><img src={`/belge/${d.id}`} alt={d.original_name} style={{ maxWidth: '100%', maxHeight: 460 }} /></a></div>}
     <div className="g2" style={{ gridTemplateColumns: 'minmax(0,1.6fr) minmax(0,1fr)' }}>

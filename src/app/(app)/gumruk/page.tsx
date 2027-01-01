@@ -1,3 +1,4 @@
+import DosyaNo from '@/components/DosyaNo';
 import Link from 'next/link';
 import { requireUser } from '@/lib/auth';
 import { sql } from '@/lib/db';
@@ -58,7 +59,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ t
     {tariffCard}
     <h2 style={{ fontSize: 17, margin: '6px 0 10px' }}>Gümrükteki dosyalar</h2>
     {!rows.length ? <div className="card"><Empty>Yolda veya gümrükte dosya yok.</Empty></div> : rows.map(f => (
-      <div className="card" key={f.id} style={{ marginBottom: 12 }}><h2 style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}><Link href={`/dosyalar/${f.file_no}?sekme=gumruk`}>{f.file_no} · {f.title}</Link><StatusPill s={f.status} /></h2>
+      <div className="card" key={f.id} style={{ marginBottom: 12 }}><h2 style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}><Link href={`/dosyalar/${f.file_no}?sekme=gumruk`}><DosyaNo no={f.file_no} /> · {f.title}</Link><StatusPill s={f.status} /></h2>
         <Flow labels={CUSTOMS.slice(1)} current={f.customs_stage - 1} />
         <div className="sml muted">{f.short_name} · Varış: {f.pod ?? '—'} ({fmtDate(f.eta)}) · Beyanname: {f.customs_decl_no ?? '—'} · {f.customs_line ?? 'Hat bilgisi yok'}{f.no_gtip ? ` · ${f.no_gtip} kalemde GTİP eksik` : ''}</div></div>))}
   </>);

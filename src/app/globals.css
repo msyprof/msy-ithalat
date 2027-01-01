@@ -197,3 +197,6 @@ textarea.fi{min-height:80px;width:100%}
 /* model model test raporları */
 .rapor>[role=row]{align-items:start!important}.rapor .rs{display:grid;grid-template-columns:minmax(150px,1fr) minmax(0,2.4fr);gap:4px 14px;padding:6px 0}.rapor .rs+.rs{border-top:1px dashed var(--ln)}.rq .rn .rapor .rs strong{font-weight:600}
 @media(max-width:640px){.rapor .rs{grid-template-columns:minmax(0,1fr)}}
+.eksikb .ebd{display:flex;gap:10px 16px;justify-content:space-between;align-items:center;flex-wrap:wrap;background:var(--bg);border-radius:8px;padding:12px;margin-bottom:10px}.eksikb td{vertical-align:top}.eksikb td:first-child{min-width:130px}
+@media(max-width:640px){.eksikb thead{display:none}.eksikb tr{display:block;padding:8px 0;border-top:1px solid var(--ln)}.eksikb td{display:block;border:0!important;padding:2px 0!important}}
+.eksikb .amsg{margin-bottom:10px}

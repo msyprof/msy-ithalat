@@ -1,3 +1,4 @@
+import DosyaNo from '@/components/DosyaNo';
 import Link from 'next/link';
 import TabScroll from '@/components/TabScroll';
 import { notFound } from 'next/navigation';
@@ -14,6 +15,8 @@ import ItemsEditor from '../ItemsEditor';
 import DocCompareView from '@/components/DocCompare';
 import CostForm from './CostForm';
 import ModelSlots from './ModelSlots';
+import EksikBilgiler from './EksikBilgiler';
+import { eksikBilgiler, DOLDURULUR } from '@/lib/eksik-bilgi';
 import RaporSlots, { YenidenOku } from './RaporSlots';
 import { raporSlots, yarida } from '@/lib/rapor-slot';
 import { priorCe, type Prior } from '@/lib/reuse';
@@ -61,8 +64,8 @@ export default async function Page({ params, searchParams }: { params: Promise<{
   const prior: Prior = tab === 'belgeler' && f.status < 6 ? await priorCe(f.id, f.supplier_id, A.slots) : {};
 
   let body: React.ReactNode = null;
-  if (tab === 'ozet') body = (<div className="g2">
-    <div className="card"><h2>Sipariş ve sevkiyat</h2><ActionForm action={updateShipment} submit="Kaydet"><input type="hidden" name="no" value={no} /><ShipmentFields v={f} /></ActionForm>
+  if (tab === 'ozet') body = (<>{f.status < 6 && !f.is_historic && <EksikBilgiler no={no} E={eksikBilgiler(f, items, docs, STATUS)} />}<div className="g2">
+    <div className="card"><h2>Sipariş ve sevkiyat</h2><ActionForm action={updateShipment} submit="Kaydet"><input type="hidden" name="no" value={no} /><ShipmentFields key={DOLDURULUR.map(k => String(f[k] ?? '')).join('|')} v={f} /></ActionForm>
       {cv === false && <div className="amsg e">Konteyner numarasının kontrol hanesi hatalı görünüyor; numarayı kontrol edin.</div>}</div>
     <div>
       <div className="card" style={{ marginBottom: 16 }}><h2>Durum özeti</h2><dl className="kv">
@@ -78,7 +81,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
           <label className="sml" style={{ display: 'flex', gap: 6, alignItems: 'center' }}><input type="checkbox" name="force" value="1" /> Eksik belge / ödeme olsa da geçir (işlem kaydına yazılır)</label></ActionForm>}
         {f.status > 0 && <div style={{ marginTop: 12 }}><ActionForm action={changeStatus} confirm={`Durumu “${STATUS[f.status - 1]}” olarak geri almak istiyor musunuz?`}><input type="hidden" name="no" value={no} /><input type="hidden" name="dir" value="geri" /><button className="btn sm">← “{STATUS[f.status - 1]}” durumuna geri al</button></ActionForm></div>}
       </div>
-    </div></div>);
+    </div></div></>);
 
   if (tab === 'kalemler') body = (<div className="card"><h2>Ürün kalemleri</h2><ActionForm action={saveItems} submit="Kalemleri kaydet"><input type="hidden" name="no" value={no} />
     <ItemsEditor products={prods} initial={items.map(i => ({ model: i.model, description: i.description ?? '', qty: String(i.qty), unit_price: String(Number(i.unit_price)), gtip: i.gtip ?? '', unit_weight_kg: i.unit_weight_kg == null ? '' : String(Number(i.unit_weight_kg)), needs_cert: i.needs_cert !== false }))} />
@@ -245,7 +248,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
     {!logs.length && <tr><td className="muted">Kayıt yok.</td></tr>}</tbody></table></div></div>);
 
   return (<>
-    <PageHead title={<>{no} <span style={{ fontWeight: 500, color: 'var(--mu)' }}>· {f.title}</span></>} sub={`${f.short_name} · ${f.container_type ?? 'konteyner ?'} · ${f.pol ?? '?'} → ${f.pod ?? '?'} · ${fmtUsd(total)}`}>
+    <PageHead title={<><DosyaNo no={no} /> <span style={{ fontWeight: 500, color: 'var(--mu)' }}>· {f.title}</span></>} sub={`${no} · ${f.short_name} · ${f.container_type ?? 'konteyner ?'} · ${f.pol ?? '?'} → ${f.pod ?? '?'} · ${fmtUsd(total)}`}>
       <StatusPill s={f.status} /><Link className="btn" href="/dosyalar">← Dosyalar</Link></PageHead>
     <div className="card" style={{ marginBottom: 16, paddingBottom: 8 }}><Flow labels={STATUS} current={f.status} /></div>
     {missing.length > 0 && tab !== 'belgeler' && <div className="miss"><div><b>Bu aşama için {missing.length} zorunlu belge eksik</b><span>{missing.map(x => x.label).join(', ')}</span></div><Link className="btn p" href={href('belgeler')}>Belgeleri yükle →</Link></div>}

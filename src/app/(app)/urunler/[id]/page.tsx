@@ -1,3 +1,4 @@
+import DosyaNo from '@/components/DosyaNo';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { requireUser } from '@/lib/auth';
@@ -21,7 +22,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   return (<>
     <PageHead title={p.model} sub={p.description}><Link className="btn" href="/urunler">← Ürünler</Link></PageHead>
     <div className="card" style={{ marginBottom: 16 }}><h2>Fiyat geçmişi</h2><div className="scroll"><table className="t"><thead><tr><th>Dosya</th><th>Proforma tarihi</th><th className="n">Adet</th><th className="n">Birim fiyat</th></tr></thead><tbody>
-      {hist.map(h => <tr key={h.file_no}><td><Link className="rowlink" href={`/dosyalar/${h.file_no}`}>{h.file_no}</Link></td><td>{fmtDate(h.pi_date)}</td><td className="n">{fmtNum(h.qty)}</td><td className="n">{fmtUsd(h.unit_price, 2)}</td></tr>)}
+      {hist.map(h => <tr key={h.file_no}><td><Link className="rowlink" href={`/dosyalar/${h.file_no}`}><DosyaNo no={h.file_no} alt /></Link></td><td>{fmtDate(h.pi_date)}</td><td className="n">{fmtNum(h.qty)}</td><td className="n">{fmtUsd(h.unit_price, 2)}</td></tr>)}
       {!hist.length && <tr><td colSpan={4} className="muted">Bu model henüz bir ithalat dosyasında yok.</td></tr>}
     </tbody></table></div></div>
     <div className="card" id="gtip-kontrol" style={{ marginBottom: 16 }}><h2><span>GTİP kontrolü</span>{p.gtip_approved_at ? <span className="pill ok">Onaylı · {p.gtip}</span> : appr?.decision === 'kendi_kodu' ? <span className="pill w">Kullanıcı kodu · {p.gtip}</span> : <span className="pill w">{p.gtip ? `Onaylanmamış · ${p.gtip}` : 'GTİP yok'}</span>}</h2>

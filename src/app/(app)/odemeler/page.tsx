@@ -1,3 +1,4 @@
+import DosyaNo from '@/components/DosyaNo';
 import Link from 'next/link';
 import { requireUser } from '@/lib/auth';
 import { sql } from '@/lib/db';
@@ -10,7 +11,7 @@ export default async function Page() {
   const sups = await sql`select id, short_name from suppliers order by short_name`;
   const open = pays.filter(p => !p.paid_at), done = pays.filter(p => p.paid_at).sort((a, b) => (a.paid_at < b.paid_at ? 1 : -1));
   const kind = (p: Record<string, any>) => p.kind === 'kapora' ? `Kapora %${Number(p.deposit_pct)}` : p.kind === 'bakiye' ? 'Bakiye' : 'Diğer';
-  const row = (p: Record<string, any>) => { const dd = daysUntil(p.due_date); return <tr key={p.id}><td><Link className="rowlink" href={`/dosyalar/${p.file_no}?sekme=odemeler`}>{p.file_no}</Link><div className="sml muted">{p.title}</div></td><td>{p.short_name}</td><td>{kind(p)}</td><td className="n">{fmtUsd(p.amount, 2)}</td><td>{fmtDate(p.due_date)}</td>
+  const row = (p: Record<string, any>) => { const dd = daysUntil(p.due_date); return <tr key={p.id}><td><Link className="rowlink" href={`/dosyalar/${p.file_no}?sekme=odemeler`}><DosyaNo no={p.file_no} alt /></Link><div className="sml muted">{p.title}</div></td><td>{p.short_name}</td><td>{kind(p)}</td><td className="n">{fmtUsd(p.amount, 2)}</td><td>{fmtDate(p.due_date)}</td>
     <td>{p.paid_at ? <span className="pill ok">Ödendi · {fmtDate(p.paid_at)}</span> : dd == null ? <span className="pill n">Vade yok</span> : dd < 0 ? <span className="pill r">{-dd} gün gecikti</span> : <span className={'pill ' + (dd <= 5 ? 'r' : dd <= 10 ? 'w' : 'n')}>{dd} gün kaldı</span>}</td></tr>; };
   return (<>
     <PageHead title="Ödemeler" sub="Kural: proforma onaylanınca kapora, yüklemeden önce bakiye. Ana para birimi USD."><a className="btn" href="/rapor/odemeler">Excel için indir (CSV)</a></PageHead>

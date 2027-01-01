@@ -1,3 +1,5 @@
+import DosyaNo from '@/components/DosyaNo';
+import { belgeNolari } from '@/lib/belge-no';
 import { onayGereken } from '@/lib/oto-mevzuat';
 import Link from 'next/link';
 import { requireUser } from '@/lib/auth';
@@ -14,7 +16,7 @@ import { latestDbBackupAt } from '@/lib/backup';
 type Alert = { r: boolean; t: string; s: string; href: string };
 export default async function Panel() {
   const me = await requireUser('panel');
-  const all = await loadAll();
+  const all = await loadAll(), nos = await belgeNolari();
   // Küçük sayımlar tek sorguda (bağlantı havuzunda her sorgu ayrı gidiş-dönüş demek)
   const [q] = await sql`select
     (select count(*)::int from audit_log where (user_id = ${me.id} or lower(user_email) = ${me.email.toLowerCase()}) and action in ('giris_basarisiz','kod_hatali') and at > now() - interval '7 days') as f7,
@@ -27,20 +29,20 @@ export default async function Panel() {
   const f7 = { n: q.f7 as number };
   const alerts: Alert[] = [];
   for (const x of all) {
-    const no = x.f.file_no, base = `/dosyalar/${no}?sekme=`;
-    if (x.missing.length) alerts.push({ r: true, t: `${no}: ${x.missing.length} zorunlu belge eksik`, s: x.missing.slice(0, 3).map(m => m.label).join(', ') + (x.missing.length > 3 ? ` ve ${x.missing.length - 3} belge daha` : ''), href: base + 'belgeler' });
-    if (x.A.open.length) alerts.push({ r: true, t: `${no}: ${x.A.open.length} belge tutarsızlığı karar bekliyor`, s: x.A.open.slice(0, 2).map(c => c.label).join(' · '), href: base + 'kontrol' });
-    for (const c of x.A.certBad) alerts.push({ r: true, t: `${no}: ${c.doc} · ${c.label}`, s: c.note, href: base + 'kontrol' });
-    for (const c of x.A.declBad) alerts.push({ r: true, t: `${no}: Uygunluk beyanı · ${c.label}`, s: c.note, href: base + 'kontrol' });
-    for (const c of x.A.labelBad) alerts.push({ r: false, t: c.label === 'Model' ? `${no}: ${c.doc} · model eşleşmedi` : `${no}: ${c.doc} · ${c.label} eksik`, s: c.label === 'Model' ? c.note : 'Etiket incelemesi', href: base + 'kontrol' });
-    for (const p of x.payments) { const d = daysUntil(p.due_date); if (!p.paid_at && d != null && d <= 10) alerts.push({ r: d <= 5, t: `${no}: ${p.kind === 'kapora' ? 'Kapora' : p.kind === 'bakiye' ? 'Bakiye' : 'Ödeme'} ${d < 0 ? `${-d} gün gecikti` : `${d} gün içinde`}`, s: `${x.f.short_name} · ${fmtUsd(p.amount)} · vade ${fmtDate(p.due_date)}`, href: base + 'odemeler' }); }
-    if (x.f.status === 4 && x.f.eta && (daysUntil(x.f.eta) ?? 0) < -3) alerts.push({ r: false, t: `${no}: ${-(daysUntil(x.f.eta) ?? 0)} gündür limanda`, s: 'Ardiye süresine dikkat; belgeleri müşavire iletin.', href: base + 'gumruk' });
+    const no = x.f.file_no, ad = nos.get(no) ?? no, base = `/dosyalar/${no}?sekme=`;
+    if (x.missing.length) alerts.push({ r: true, t: `${ad}: ${x.missing.length} zorunlu belge eksik`, s: x.missing.slice(0, 3).map(m => m.label).join(', ') + (x.missing.length > 3 ? ` ve ${x.missing.length - 3} belge daha` : ''), href: base + 'belgeler' });
+    if (x.A.open.length) alerts.push({ r: true, t: `${ad}: ${x.A.open.length} belge tutarsızlığı karar bekliyor`, s: x.A.open.slice(0, 2).map(c => c.label).join(' · '), href: base + 'kontrol' });
+    for (const c of x.A.certBad) alerts.push({ r: true, t: `${ad}: ${c.doc} · ${c.label}`, s: c.note, href: base + 'kontrol' });
+    for (const c of x.A.declBad) alerts.push({ r: true, t: `${ad}: Uygunluk beyanı · ${c.label}`, s: c.note, href: base + 'kontrol' });
+    for (const c of x.A.labelBad) alerts.push({ r: false, t: c.label === 'Model' ? `${ad}: ${c.doc} · model eşleşmedi` : `${ad}: ${c.doc} · ${c.label} eksik`, s: c.label === 'Model' ? c.note : 'Etiket incelemesi', href: base + 'kontrol' });
+    for (const p of x.payments) { const d = daysUntil(p.due_date); if (!p.paid_at && d != null && d <= 10) alerts.push({ r: d <= 5, t: `${ad}: ${p.kind === 'kapora' ? 'Kapora' : p.kind === 'bakiye' ? 'Bakiye' : 'Ödeme'} ${d < 0 ? `${-d} gün gecikti` : `${d} gün içinde`}`, s: `${x.f.short_name} · ${fmtUsd(p.amount)} · vade ${fmtDate(p.due_date)}`, href: base + 'odemeler' }); }
+    if (x.f.status === 4 && x.f.eta && (daysUntil(x.f.eta) ?? 0) < -3) alerts.push({ r: false, t: `${ad}: ${-(daysUntil(x.f.eta) ?? 0)} gündür limanda`, s: 'Ardiye süresine dikkat; belgeleri müşavire iletin.', href: base + 'gumruk' });
     { const cov = ceCoverage(x.items, x.docs).filter(c => !c.opt); const rem = cov.length ? docReminder(x.f, todayIst(), cov.every(c => c.doc)) : null; const miss = cov.filter(c => !c.doc).map(c => c.model);
-      if (rem === 'hazirla') alerts.push({ r: true, t: `${no}: yüklemeden önce uygunluk beyanı hazırlayın`, s: `İmzalı beyanı olmayan: ${miss.join(', ')}. Taslak hazır; üreticiye yüklemeden önce imzalatın.`, href: `/dosyalar/${no}/beyan` });
-      if (rem === 'eksik') alerts.push({ r: true, t: `${no}: limana yaklaşıyor, imzalı uygunluk beyanı eksik`, s: `${miss.join(', ')} · TSE başvurusu ve gümrük belgelerini kontrol edin.`, href: base + 'tse' }); }
+      if (rem === 'hazirla') alerts.push({ r: true, t: `${ad}: yüklemeden önce uygunluk beyanı hazırlayın`, s: `İmzalı beyanı olmayan: ${miss.join(', ')}. Taslak hazır; üreticiye yüklemeden önce imzalatın.`, href: `/dosyalar/${no}/beyan` });
+      if (rem === 'eksik') alerts.push({ r: true, t: `${ad}: limana yaklaşıyor, imzalı uygunluk beyanı eksik`, s: `${miss.join(', ')} · TSE başvurusu ve gümrük belgelerini kontrol edin.`, href: base + 'tse' }); }
     const imza = x.docs.filter(d => d.source === 'imza_linki' && !d.approved_at && Date.now() - +new Date(d.uploaded_at) < 14 * 864e5);
-    if (imza.length) alerts.push({ r: false, t: `${no}: fabrikadan ${imza.length} imzalı declaration geldi`, s: 'İmza, kaşe ve tarihi kontrol edin; doğruysa belgenin sayfasından onaylayın.', href: `/belgeler/${imza[0].id}` });
-    const err = x.docs.filter(d => d.ai_status === 'hata').length; if (err) alerts.push({ r: false, t: `${no}: ${err} belge okunamadı`, s: 'Belgeyi yeniden okutun veya değerleri elle girin.', href: base + 'belgeler' });
+    if (imza.length) alerts.push({ r: false, t: `${ad}: fabrikadan ${imza.length} imzalı declaration geldi`, s: 'İmza, kaşe ve tarihi kontrol edin; doğruysa belgenin sayfasından onaylayın.', href: `/belgeler/${imza[0].id}` });
+    const err = x.docs.filter(d => d.ai_status === 'hata').length; if (err) alerts.push({ r: false, t: `${ad}: ${err} belge okunamadı`, s: 'Belgeyi yeniden okutun veya değerleri elle girin.', href: base + 'belgeler' });
   }
   if (can(me.role, 'radar')) {
     for (const r of q.radar as { title: string; body: string }[]) alerts.push({ r: true, t: `Radar: ${r.title}`, s: (String(r.body).split('\n').find(l => /ürünleriniz|ürünlerinizi/i.test(l)) ?? String(r.body).split('\n')[0]).slice(0, 240), href: '/radar' });
@@ -83,10 +85,10 @@ export default async function Panel() {
         {!alerts.length ? <Empty>Her şey yolunda görünüyor.</Empty> : alerts.slice(0, 20).map((a, i) => <Link key={i} className={'al' + (a.r ? ' r' : '')} href={a.href}><i /><div><b>{a.t}</b><span>{a.s}</span></div></Link>)}</div>
       <div className="card"><h2 style={{ display: 'flex', justifyContent: 'space-between' }}>Yaklaşan ödemeler {can(me.role, 'odeme') && <Link className="btn sm" href="/odemeler">Tümü</Link>}</h2>
         {!openPays.length ? <Empty>Bekleyen ödeme yok.</Empty> : <div className="scroll"><table className="t"><thead><tr><th>Dosya</th><th>Tür</th><th className="n">Tutar</th><th>Vade</th></tr></thead><tbody>
-          {openPays.slice(0, 6).map(({ p, x }) => { const d = daysUntil(p.due_date); return <tr key={p.id}><td><Link className="rowlink" href={`/dosyalar/${x.f.file_no}?sekme=odemeler`}>{x.f.file_no}</Link><div className="sml muted">{x.f.short_name}</div></td><td>{p.kind === 'kapora' ? 'Kapora' : p.kind === 'bakiye' ? 'Bakiye' : 'Diğer'}</td><td className="n">{fmtUsd(p.amount)}</td>
+          {openPays.slice(0, 6).map(({ p, x }) => { const d = daysUntil(p.due_date); return <tr key={p.id}><td><Link className="rowlink" href={`/dosyalar/${x.f.file_no}?sekme=odemeler`}><DosyaNo no={x.f.file_no} alt /></Link><div className="sml muted">{x.f.short_name}</div></td><td>{p.kind === 'kapora' ? 'Kapora' : p.kind === 'bakiye' ? 'Bakiye' : 'Diğer'}</td><td className="n">{fmtUsd(p.amount)}</td>
             <td>{fmtDate(p.due_date)} {d != null && <span className={'pill ' + (d <= 5 ? 'r' : d <= 10 ? 'w' : 'n')}>{d < 0 ? `${-d} gün gecikti` : `${d} gün`}</span>}</td></tr>; })}</tbody></table></div>}
         <h2 style={{ marginTop: 20 }}>Denizdeki ve limandaki sevkiyatlar</h2>
-        {!sea.length ? <Empty>Yok.</Empty> : <table className="t"><tbody>{sea.map(x => <tr key={x.f.id}><td><Link className="rowlink" href={`/dosyalar/${x.f.file_no}`}>{x.f.file_no}</Link><div className="sml muted">{x.f.container_no ?? x.f.container_type}</div></td><td className="sml">{x.f.pol} → {x.f.pod}</td><td>ETA {fmtDate(x.f.eta)}</td><td><StatusPill s={x.f.status} /></td></tr>)}</tbody></table>}
+        {!sea.length ? <Empty>Yok.</Empty> : <table className="t"><tbody>{sea.map(x => <tr key={x.f.id}><td><Link className="rowlink" href={`/dosyalar/${x.f.file_no}`}><DosyaNo no={x.f.file_no} alt /></Link><div className="sml muted">{x.f.container_no ?? x.f.container_type}</div></td><td className="sml">{x.f.pol} → {x.f.pod}</td><td>ETA {fmtDate(x.f.eta)}</td><td><StatusPill s={x.f.status} /></td></tr>)}</tbody></table>}
       </div>
     </div>
     <p className="note">Güvenlik: son 7 günde {f7.n} hatalı giriş denemesi. Ayrıntılar “Güvenlik ve yedek” ekranında.</p>

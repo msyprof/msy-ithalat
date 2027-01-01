@@ -1,14 +1,14 @@
 import Link from 'next/link';
 import { requireUser } from '@/lib/auth';
 import { loadAll } from '@/lib/files';
-import { belgeNo } from '@/lib/belge-no';
+import { belgeNolari } from '@/lib/belge-no';
 import { PageHead, Empty } from '@/components/ui';
 
 export default async function Page() {
   await requireUser('belge');
-  const all = await loadAll();
-  const open = all.flatMap(x => x.A.open.map(c => ({ no: x.f.file_no, bn: belgeNo(x.docs), title: x.f.title, c })));
-  const asked = all.flatMap(x => x.A.bad.filter(c => x.A.dec.get(c.key)?.decision === 'sor').map(c => ({ no: x.f.file_no, bn: belgeNo(x.docs), sup: x.f.short_name, c })));
+  const all = await loadAll(), nos = await belgeNolari();
+  const open = all.flatMap(x => x.A.open.map(c => ({ no: x.f.file_no, bn: nos.get(x.f.file_no), title: x.f.title, c })));
+  const asked = all.flatMap(x => x.A.bad.filter(c => x.A.dec.get(c.key)?.decision === 'sor').map(c => ({ no: x.f.file_no, bn: nos.get(x.f.file_no), sup: x.f.short_name, c })));
   return (<>
     <PageHead title="Belge kontrolü" sub="Yapay zekâ belgeleri okur, sistem sabit kurallarla karşılaştırır, son kararı siz verirsiniz." />
     <div className="g2">

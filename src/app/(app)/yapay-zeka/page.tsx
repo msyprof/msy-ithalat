@@ -1,3 +1,4 @@
+import DosyaNo from '@/components/DosyaNo';
 import Link from 'next/link';
 import { requireUser } from '@/lib/auth';
 import { sql } from '@/lib/db';
@@ -76,13 +77,13 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ a
         <tr><td><b>Toplam</b></td><td className="n"><b>{k.calls}</b></td><td colSpan={3} /><td className="n"><b>{usd(k.month)}</b></td><td /></tr></tbody></table></div>}</div>
     <div className="g2">
       <div className="card"><h2>İthalat dosyasına göre</h2>{!byFile.length ? <Empty>Dosyaya bağlı harcama henüz yok. Belge okumaları dosyasıyla birlikte kaydedilir.</Empty> : <table className="t"><thead><tr><th>Dosya</th><th className="n">Çağrı</th><th className="n">Tutar</th></tr></thead><tbody>
-        {byFile.map(r => <tr key={r.file_no}><td><Link href={`/dosyalar/${r.file_no}`}>{r.file_no}</Link><div className="sml muted">{r.title}</div></td><td className="n">{r.n}</td><td className="n">{usd(r.c)}</td></tr>)}</tbody></table>}
+        {byFile.map(r => <tr key={r.file_no}><td><Link href={`/dosyalar/${r.file_no}`}><DosyaNo no={r.file_no} alt /></Link><div className="sml muted">{r.title}</div></td><td className="n">{r.n}</td><td className="n">{usd(r.c)}</td></tr>)}</tbody></table>}
         <p className="sml muted">Tüm zamanlar. GTİP, yükümlülük ve radar işleri bir dosyaya bağlı olmadığı için burada görünmez.</p></div>
       <div className="card"><h2>Kim başlattı (bu ay)</h2>{!byUser.length ? <Empty>Kayıt yok.</Empty> : <table className="t"><thead><tr><th>Kullanıcı</th><th className="n">Çağrı</th><th className="n">Tutar</th></tr></thead><tbody>
         {byUser.map(r => <tr key={r.who}><td>{r.who}</td><td className="n">{r.n}</td><td className="n">{usd(r.c)}</td></tr>)}</tbody></table>}</div>
     </div>
     <div className="card"><h2>Son 20 çağrı</h2>{!lastCalls.length ? <Empty>Kayıt yok.</Empty> : <div className="scroll"><table className="t"><thead><tr><th>Zaman</th><th>İşlev</th><th>İş</th><th>Dosya</th><th>Kullanıcı</th><th className="n">Token (girdi/çıktı)</th><th className="n">Tutar</th></tr></thead><tbody>
-      {lastCalls.map((r, i) => <tr key={i}><td className="sml">{new Date(r.at).toLocaleString('tr-TR', { timeZone: 'Europe/Istanbul', dateStyle: 'short', timeStyle: 'short' })}</td><td>{FEAT[r.feature] ?? r.feature}</td><td className="sml">{r.ref ?? '—'}{r.web_searches ? ` · ${r.web_searches} arama` : ''}</td><td>{r.file_no ? <Link href={`/dosyalar/${r.file_no}`}>{r.file_no}</Link> : '—'}</td><td className="sml">{r.full_name ?? 'Otomatik'}</td><td className="n sml">{fmtNum(r.input_tokens)} / {fmtNum(r.output_tokens)}</td><td className="n">{usd(r.c, 3)}</td></tr>)}</tbody></table></div>}</div>
+      {lastCalls.map((r, i) => <tr key={i}><td className="sml">{new Date(r.at).toLocaleString('tr-TR', { timeZone: 'Europe/Istanbul', dateStyle: 'short', timeStyle: 'short' })}</td><td>{FEAT[r.feature] ?? r.feature}</td><td className="sml">{r.ref ?? '—'}{r.web_searches ? ` · ${r.web_searches} arama` : ''}</td><td>{r.file_no ? <Link href={`/dosyalar/${r.file_no}`}><DosyaNo no={r.file_no} alt /></Link> : '—'}</td><td className="sml">{r.full_name ?? 'Otomatik'}</td><td className="n sml">{fmtNum(r.input_tokens)} / {fmtNum(r.output_tokens)}</td><td className="n">{usd(r.c, 3)}</td></tr>)}</tbody></table></div>}</div>
     <div className="card"><h2>Aylık bütçe</h2>
       <ActionForm action={saveBudget} submit="Kaydet"><div className="form-grid">
         <div><label htmlFor="aylik_usd">Aylık tavan (USD, 0 = sınırsız)</label><input id="aylik_usd" name="aylik_usd" className="fi" inputMode="decimal" defaultValue={String(b.limit)} /></div>
