@@ -6,7 +6,7 @@ import { audit } from './audit';
 
 /** Bir belgeyi yapay zekâ ile okur; sonucu veritabanına yazar. Aynı belge aynı anda iki kez okunmaz. */
 export async function processDocument(id: string, who?: { id: string; email: string }) {
-  const [d] = await sql`update documents set ai_status = 'okunuyor', ai_error = null where id = ${id} and deleted_at is null
+  const [d] = await sql`update documents set ai_status = 'okunuyor', ai_error = null, ai_read_at = now() where id = ${id} and deleted_at is null
     and (ai_status in ('bekliyor','hata') or (ai_status = 'okunuyor' and coalesce(ai_read_at, uploaded_at) < now() - interval '5 minutes'))
     returning id, doc_type, mime, storage_key, file_id`;
   if (!d) return { skipped: true };

@@ -14,6 +14,8 @@ import ItemsEditor from '../ItemsEditor';
 import DocCompareView from '@/components/DocCompare';
 import CostForm from './CostForm';
 import ModelSlots from './ModelSlots';
+import RaporSlots, { YenidenOku } from './RaporSlots';
+import { raporSlots, yarida } from '@/lib/rapor-slot';
 import { priorCe, type Prior } from '@/lib/reuse';
 import { customsPack } from '@/lib/customs-docs';
 import { trDate } from '@/lib/declaration';
@@ -83,6 +85,9 @@ export default async function Page({ params, searchParams }: { params: Promise<{
   </ActionForm><p className="note">Kaydettiğinizde ödenmemiş kapora ve bakiye tutarları yeni toplama göre güncellenir. Ödenmiş taksitler değişmez.</p></div>);
 
   if (tab === 'belgeler') {
+    const gun = new Date(Date.now() + 3 * 3600e3).toISOString().slice(0, 10), iso10 = (x: unknown) => x ? (x instanceof Date ? x.toISOString() : String(x)).slice(0, 10) : null;
+    const R = raporSlots(items, docs, decisions.filter(x => x.decision === 'kabul').map(x => String(x.check_key)), gun, iso10(f.eta), !!f.is_historic || Number(f.status) >= 6);
+    const ad = Object.fromEntries(items.map(i => [String(i.model), i.description ?? '']));
     const done = DOC_TYPES.filter(t => t.required && have.has(t.code)).length, req = DOC_TYPES.filter(t => t.required).length;
     const row = (t: typeof DOC_TYPES[number]) => {
       const list = docs.filter(x => x.doc_type === t.code);
@@ -90,12 +95,22 @@ export default async function Page({ params, searchParams }: { params: Promise<{
       const ok = have.has(t.code);
       const k = ok ? 'y' : !t.required ? 'l' : t.stage <= f.status ? 'x' : t.stage === f.status + 1 ? 's' : 'l';
       const eksik = per && A.slots.length ? (per === 'ET' ? A.slots.reduce((n, r) => n + (['urun', 'koli'] as const).filter(z => !r.slots[z].docs.length && !r.slots[z].pending && !r.slots[z].opt).length, 0) : A.slots.filter(r => !r.slots[per].docs.length && !r.slots[per].pending && !r.slots[per].opt).length) : 0;
-      const files = list.map(x => <div key={x.id} className="sml" style={{ marginTop: 6, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+      const dosya = (l: typeof list) => l.map(x => <div key={x.id} className="sml" style={{ marginTop: 6, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
             <BelgeAc id={x.id} name={x.original_name} /><span className="muted">{size(Number(x.size_bytes))}</span>
-            {x.ai_status === 'okunuyor' && Date.now() - new Date(x.uploaded_at).getTime() > 600_000 ? <span className="pill r">Okuma yarıda kaldı</span> : <span className={`pill ${AI_PILL[x.ai_status][0]}`}>{AI_PILL[x.ai_status][1]}</span>}
+            {yarida(x) ? <><span className="pill r">Okuma yarıda kaldı</span><YenidenOku id={x.id} /></> : <span className={`pill ${AI_PILL[x.ai_status][0]}`}>{AI_PILL[x.ai_status][1]}</span>}
             {x.ai_status !== 'desteklenmiyor' ? <Link href={`/belgeler/${x.id}`}>Okunan bilgiler</Link> : x.mime === 'application/vnd.ms-excel' ? <Link href={`/belgeler/${x.id}`}>Eski Excel biçimi — okunamadı</Link> : null}
             <ActionForm action={trashDoc} confirm="Belge çöp kutusuna taşınsın mı? (Geri alınabilir)"><input type="hidden" name="id" value={x.id} /><input type="hidden" name="back" value={`/dosyalar/${no}`} /><button className="btn sm">Sil</button></ActionForm>
           </div>);
+      const files = dosya(list);
+      if (t.code === 'TR' && R.rows.length) { const bos = list.filter(x => R.bos.includes(String(x.id)));
+        return (<div key={t.code} className={`rq w ${k}`}><em>{ok ? '✓' : k === 'x' ? '!' : ''}</em>
+          <div className="rn"><div className="rt"><div><b>{t.label}</b><span>{t.why}. Her ürünün altında gereken raporlar yazar; “Yükle” düğmesi o rapor içindir.</span></div>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>{R.eksik ? <span className="pill w">{R.eksik} rapor eksik</span> : <span className="pill ok">Tamam</span>}<UploadButton no={no} type={t.code} label="Toplu yükle" multiple /></div></div>
+            <RaporSlots no={no} rows={R.rows} names={ad} />
+            <p className="sml muted" style={{ margin: '8px 0 0' }}>Bir rapor birkaç modeli kapsıyorsa bir kez yüklemeniz yeter; sistem okuyup öbür modellerin altında da gösterir.</p>
+            {bos.length > 0 && <details open><summary>Hiçbir ürünle eşleşmeyen {bos.length} rapor</summary>{dosya(bos)}</details>}
+            {list.length > 0 && <details><summary>Yüklenen {list.length} raporun tamamı</summary>{files}</details>}</div>
+        </div>); }
       if (per) {
         const used = new Set(A.slots.flatMap(r => Object.values(r.slots).flatMap(c => c.docs.map(d => d.id))));
         const lone = list.filter(x => !used.has(x.id) && x.ai_status !== 'bekliyor' && x.ai_status !== 'okunuyor').length;
