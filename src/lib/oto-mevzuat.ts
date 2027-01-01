@@ -175,7 +175,7 @@ async function impactUgd(r: { codes: { code: string }[] }, prevId: string | null
 }
 
 /** Onay bekleyen listenin kayıtlı ürünlere etkisi: kullanıcı karar vermeden önce görür. risk: onaylamak yanlış sonuca yol açabilir. */
-export async function etki(x: { kind: string; data: Row | null }): Promise<{ metin: string; risk: boolean; onaylanabilir: boolean } | null> {
+export async function etki(x: { kind: string; data: Row | null }): Promise<{ metin: string; risk: boolean; onaylanabilir: boolean; ilgisiz?: boolean } | null> {
   const D = x.data; if (!D) return null;
   if (x.kind === 'ugd') {
     const r = D as unknown as Read, im = await impactUgd({ codes: r.codes ?? [] }, r.prev ?? null), bos = !(r.codes?.length);
@@ -183,14 +183,20 @@ export async function etki(x: { kind: string; data: Row | null }): Promise<{ met
     const yakin = im.ps.filter(p => kotu.some(c => c.slice(0, 6) === String(p.g).slice(0, 6))).map(p => p.model as string), dus = [...new Set([...im.cikan, ...im.kapali, ...yakin])];
     if (dus.length) return { risk: true, onaylanabilir: !bos, metin: `Ürünlerinizi etkiliyor: ${dus.join(', ')}. Listede bu ürünlerin kod grubu eksik veya farklı okunmuş. Şimdi onaylarsanız bu ürünler yanlışlıkla “denetime tabi değil” görünebilir. Onaylamayın.` };
     if (im.yeni.length) return { risk: true, onaylanabilir: !bos, metin: `Onaylarsanız denetime tabi olacak ürünleriniz: ${im.yeni.join(', ')}. Önce resmî metne bakın.` };
-    return { risk: false, onaylanabilir: !bos, metin: im.ilgili.length ? `Kapsamdaki ürünleriniz (${im.ilgili.join(', ')}) listede yine var; değişiklik yok.` : 'Kayıtlı ürünlerinizi ilgilendirmiyor. Onaylamanız gerekmez; bekleyebilir.' };
+    return { risk: false, onaylanabilir: !bos, ilgisiz: !bos && !im.ilgili.length, metin: im.ilgili.length ? `Kapsamdaki ürünleriniz (${im.ilgili.join(', ')}) listede yine var; değişiklik yok.` : 'Kayıtlı ürünlerinizi ilgilendirmiyor. Bir şey yapmanız gerekmez.' };
   }
   if (x.kind === 'gozetim') {
     const l = (D.satirlar ?? []) as { kod: string }[]; if (!l.length) return { risk: true, onaylanabilir: false, metin: 'Kod okunamadığı için ürünlerinize etkisi bilinmiyor. Resmî metne bakın veya müşavirinize sorun.' };
     const ps = (await sql`select model, regexp_replace(gtip, '\\D', '', 'g') as g from products where gtip is not null`).filter(p => l.some(k => String(p.g).startsWith(k.kod))).map(p => p.model as string);
-    return { risk: ps.length > 0, onaylanabilir: true, metin: ps.length ? `Gözetime girecek ürünleriniz: ${ps.join(', ')}. Müşavirinize sorun.` : 'Kayıtlı ürünlerinizi ilgilendirmiyor.' };
+    return { risk: ps.length > 0, onaylanabilir: true, ilgisiz: !ps.length, metin: ps.length ? `Gözetime girecek ürünleriniz: ${ps.join(', ')}. Müşavirinize sorun.` : 'Kayıtlı ürünlerinizi ilgilendirmiyor.' };
   }
   return null;
+}
+
+/** Kullanıcının gerçekten karar vermesi gereken listeler. Ürünlerini ilgilendirmeyenler uyarı sayılmaz; ürün eklenirse yeniden sayılır. */
+export async function onayGereken(): Promise<number> {
+  let n = 0; for (const r of await sql`select kind, data from oto_yukleme where status = 'onay'`) if (!(await etki(r as never).catch(() => null))?.ilgisiz) n++;
+  return n;
 }
 
 // ───────── 4. Uygulama ─────────
@@ -208,7 +214,8 @@ export async function applyRow(id: number): Promise<string> {
       await t`update oto_yukleme set status = 'yuklendi', updated_at = now() where id = ${id}`;
     });
     const im = await impactUgd(r, r.prev), n = new Set(codes.map(c => c.code)).size, hit = im.yeni.length + im.cikan.length + im.kapali.length > 0;
-    await addEvent({ fp: `oto:ugd:${x.ref}`, cat: 'gumruk', kind: hit ? 'risk' : 'bilgi', level: hit ? 'yuksek' : 'dusuk', title: `TAREKS listesi yenilendi: ÜGD ${x.ref}`,
+    // Liste yeniden okununca ürünlere etkisi değişmişse yeniden bildirilir
+    await addEvent({ fp: `oto:ugd:${x.ref}${hit ? ':' + [...im.yeni, '-', ...im.cikan, '-', ...im.kapali].join(',').slice(0, 300) : ''}`, cat: 'gumruk', kind: hit ? 'risk' : 'bilgi', level: hit ? 'yuksek' : 'dusuk', title: `TAREKS listesi yenilendi: ÜGD ${x.ref}`,
       body: `${r.ad}: ${n} GTİP yüklendi (${r.added} yeni, ${r.missing.length} çıkan). ${tr(x.effective)} tarihinden itibaren kullanılır.${im.yeni.length ? `\nArtık denetime tabi ürünleriniz: ${im.yeni.join(', ')}.` : ''}${im.cikan.length ? `\nBu listeden çıkan ürünleriniz: ${im.cikan.join(', ')}. Müşavirinize teyit ettirin.` : ''}${im.kapali.length ? `\nGTİP’i kapanan ürünleriniz: ${im.kapali.join(', ')}. Denetim büyük ihtimalle yeni kodla sürüyor; yeni kodu girin.` : ''}${hit ? '' : '\nKayıtlı ürünleriniz için değişiklik yok.'}`,
       source_name: `Resmî Gazete, ${tr(x.published)}`, source_url: x.source_url, source_date: x.published, verified: true, by_ai: true, effective: x.effective });
     return `ÜGD ${x.ref} yüklendi.`;
@@ -273,7 +280,7 @@ async function processRow(x: Row): Promise<string> {
       await addEvent({ fp: `oto:yon:${x.source_url}`, cat: 'gumruk', kind: 'risk', level: 'yuksek', title: `Takip ettiğimiz yönetmelik ${D.tur === 'yeni' ? 'yenilendi' : 'değişti'}: ${String(D.ad ?? x.title).slice(0, 160)}`, body: `${sum}${eff ? `\nYürürlük: ${tr(eff)}.` : ''}`, action: 'Üreticinizin declaration belgesini buna göre isteyin; ayrıntıyı müşavirinize sorun.', source_name: `Resmî Gazete, ${tr(x.published)}`, source_url: x.source_url, source_date: x.published, verified: true, by_ai: true, effective: eff });
     }
     await sql`update oto_yukleme set data = ${sql.json(D as never)}, effective = ${eff}, summary = ${(why ? `${why} ` : '') + sum}, status = ${why ? 'onay' : 'hazir'}, updated_at = now() where id = ${x.id}`;
-    if (why) { const et = await etki({ kind: x.kind, data: D }); await addEvent({ fp: `oto:onay:${x.source_url}`, cat: 'gumruk', kind: 'risk', level: et?.risk ? 'yuksek' : 'orta', title: `Onayınızı bekleyen resmî liste: ${x.title.slice(0, 160)}`, body: `${why} ${sum} Siz onaylayana kadar eski liste kullanılır.${et ? `\n${et.metin}` : ''}`, action: 'Gümrük ve GTİP sayfasındaki “Otomatik güncellenen listeler” bölümünden bakın.', source_name: `Resmî Gazete, ${tr(x.published)}`, source_url: x.source_url, source_date: x.published, verified: true, by_ai: true }); return `${x.kind} ${x.ref}: onay bekliyor`; }
+    if (why) { const et = await etki({ kind: x.kind, data: D }); if (et?.ilgisiz) return `${x.kind} ${x.ref}: okundu, ürünleri ilgilendirmiyor`; await addEvent({ fp: `oto:onay:${x.source_url}`, cat: 'gumruk', kind: 'risk', level: et?.risk ? 'yuksek' : 'orta', title: `Onayınızı bekleyen resmî liste: ${x.title.slice(0, 160)}`, body: `${why} ${sum} Siz onaylayana kadar eski liste kullanılır.${et ? `\n${et.metin}` : ''}`, action: 'Gümrük ve GTİP sayfasındaki “Otomatik güncellenen listeler” bölümünden bakın.', source_name: `Resmî Gazete, ${tr(x.published)}`, source_url: x.source_url, source_date: x.published, verified: true, by_ai: true }); return `${x.kind} ${x.ref}: onay bekliyor`; }
     return `${x.kind} ${x.ref}: okundu`;
   } catch (e) { return fail((e as Error).message); }
 }
@@ -282,6 +289,7 @@ async function processRow(x: Row): Promise<string> {
 export async function runOto(log: string[], deadline: number, find = true): Promise<number> {
   if (find) { await stepTables(log); await stepFind(log); }
   await sql`delete from oto_yukleme where kind = 'deneme' and status in ('bekliyor', 'hata') and created_at < now() - interval '20 minutes'`;   // yarım kalan denemeler
+  for (const r of await sql`select kind, data, source_url from oto_yukleme where status = 'onay'`) if ((await etki(r as never).catch(() => null))?.ilgisiz) await sql`update radar_events set seen_at = now() where fp = ${'oto:onay:' + r.source_url} and seen_at is null`;
   const done: string[] = [];
   while (Date.now() < deadline) {
     const batch = await sql`select *, published::text, effective::text from oto_yukleme where status = 'bekliyor' and kind <> 'deneme' and tries < 3 and (tries = 0 or updated_at < now() - interval '2 hours') order by case kind when 'yonetmelik' then 0 when 'ugd' then 1 else 2 end, (ref like '%/32') desc, id limit 3`;

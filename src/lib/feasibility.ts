@@ -106,7 +106,18 @@ export async function costDefaults(container: string) {
 /** Resmî listeler her yıl 31 Aralık'ta yenilenir. Sistemdeki liste geçen yıla aitse (veya yıl değişmek üzereyse) uyarı metni verir. */
 export async function listYearNote(): Promise<string | null> {
   const rows = await sql`select split_part(id, '/', 2) as n, max(left(id, 4))::int as y from ugd_tebligler where id ~ '^[0-9]{4}/' group by 1`; if (!rows.length) return null;
-  const y = Math.max(...rows.map(r => r.y as number)), d = new Date(Date.now() + 3 * 3600e3), now = d.getUTCFullYear(), eski = rows.filter(r => r.y < now).map(r => Number(r.n)).sort((a, b) => a - b);
+  const y = Math.max(...rows.map(r => r.y as number)), d = new Date(Date.now() + 3 * 3600e3), now = d.getUTCFullYear(); let eski = rows.filter(r => r.y < now).map(r => Number(r.n)).sort((a, b) => a - b);
+  // Yenisi okunmuş ve ne eskisi ne yenisi kayıtlı ürünlerin grubuna (ilk 6 hane) değiyorsa uyarı yazılmaz
+  if (eski.length && eski.length < rows.length) {
+    const g = (await sql`select distinct left(regexp_replace(gtip, '\\D', '', 'g'), 6) as g from products where gtip is not null`).map(r => r.g as string).filter(x => x.length === 6);
+    const deger = (k: string) => g.some(x => x.startsWith(k.slice(0, 6)));
+    const okunan = await sql`select split_part(ref, '/', 2)::int as n, data from oto_yukleme where kind = 'ugd' and status = 'onay' and ref like ${now + '/%'}`;
+    const atla = new Set<number>();
+    for (const o of okunan) { if (!eski.includes(o.n)) continue; const D = o.data as { codes?: { code: string }[]; invalid?: string[] } | null; if (!D?.codes?.length) continue;
+      const eskiKod = (await sql`select distinct k.code from ugd_kodlar k where split_part(k.teblig_id, '/', 2)::int = ${o.n}`).map(r => r.code as string);
+      if (![...eskiKod, ...D.codes.map(c => c.code), ...(D.invalid ?? []).map(digits)].some(c => c && deger(c))) atla.add(o.n); }
+    eski = eski.filter(n => !atla.has(n));
+  }
   if (eski.length) return `TAREKS listelerinden ${eski.length === rows.length ? 'hiçbiri' : `${eski.length} tanesi (tebliğ no: ${eski.join(', ')})`} ${eski.length === rows.length ? 'henüz' : ''} ${now} yılına yenilenmedi. Sistem Resmî Gazete’yi her sabah kontrol edip yenisini kendiliğinden yükler; o zamana kadar bu listelerdeki sonuçları müşavirinize teyit ettirin.`.replace(/\s+/g, ' ');
   if (now === y && d.getUTCMonth() === 11 && d.getUTCDate() >= 15) return `Sistemdeki TAREKS listeleri ${y} yılına ait. Yeni yılın tebliğleri genellikle 31 Aralık’ta yayımlanır ve 1 Ocak ${y + 1}’de başlar. Yayımlanınca sistem kendiliğinden yükleyecek; bu tarihten sonra beyanname verilecek mal için sonucu müşavirinize teyit ettirin.`;
   return null;
@@ -125,6 +136,9 @@ export async function ugdFor(code: string) {
   const [{ n }] = await sql`select count(*)::int as n from (${AKTIF()}) t`;
   // OCR ile okunamayan kayıtlardan bu GTİP'e yakın olan var mı (ilk 6 hane)? Varsa kesin "gerekmez" denmez.
   const near = await sql`select id, r from (${AKTIF()}) t, unnest(review) r where regexp_replace(r, '\\D', '', 'g') like ${d.slice(0, 6) + '%'}`;
+  // Yüklenmeyi bekleyen yeni listede bu kod varsa da kesin "gerekmez" denmez
+  const bekleyen = await sql`select distinct on (o.ref) o.ref as id, c->>'code' as r from oto_yukleme o, jsonb_array_elements(coalesce(o.data->'codes', '[]'::jsonb)) c where o.kind = 'ugd' and o.status = 'onay' and ${d} like (c->>'code') || '%' order by o.ref`;
+  for (const b of bekleyen) near.push({ id: b.id, r: `${dotted(b.r)} (yeni liste, henüz yüklenmedi)` } as never);
   const seen = new Set<string>(); const hits: { teblig: string; name: string; birim: string | null; ek: string | null; ex: boolean; listed: string; url: string | null; notes: string | null }[] = [];
   for (const r of rows) { const k = r.id + '|' + (r.ek ?? ''); if (seen.has(k)) continue; seen.add(k); hits.push({ teblig: r.id, name: r.name, birim: r.birim, ek: r.ek, ex: r.ex, listed: r.code, url: r.source_url, notes: r.notes }); }
   return { stale: await listYearNote().catch(() => null), loaded: n, hits, near: near.map(x => `${x.id}: ${x.r}`) };

@@ -1,3 +1,4 @@
+import { onayGereken } from '@/lib/oto-mevzuat';
 import Link from 'next/link';
 import { requireUser } from '@/lib/auth';
 import { aiBalance } from '@/lib/ai';
@@ -48,7 +49,8 @@ export default async function Panel() {
     if (limit > 0 && spent >= limit * 0.8) alerts.push({ r: over, t: over ? 'Aylık yapay zekâ bütçesi doldu' : 'Yapay zekâ bütçesinin %80’i kullanıldı', s: `${spent.toFixed(2)} $ / ${limit} $. ${over ? 'Radarın yapay zekâ işleri ay sonuna kadar durdu.' : ''}`, href: '/radar?sekme=ayarlar' });
   }
   if (can(me.role, 'gumruk')) { const [o] = await sql`select count(*) filter (where status = 'onay')::int as onay, count(*) filter (where status = 'hata' and kind <> 'deneme' and updated_at > now() - interval '14 days')::int as hata from oto_yukleme`.catch(() => [{ onay: 0, hata: 0 }]);
-    if (o.onay) alerts.push({ r: true, t: `${o.onay} resmî liste onayınızı bekliyor`, s: 'Otomatik okunan listede emin olunamayan yer var. Onaylayana kadar eski liste kullanılır.', href: '/gumruk#otomatik' });
+    const bek = o.onay ? await onayGereken().catch(() => o.onay as number) : 0;
+    if (bek) alerts.push({ r: true, t: `${bek} resmî liste onayınızı bekliyor`, s: 'Otomatik okunan listede emin olunamayan yer var. Onaylayana kadar eski liste kullanılır.', href: '/gumruk#otomatik' });
     if (o.hata) alerts.push({ r: false, t: `${o.hata} resmî liste kendiliğinden yüklenemedi`, s: 'Ayrıntı Gümrük ve GTİP sayfasında.', href: '/gumruk#otomatik' }); }
   const ta = { n: q.ta as number }, tv = { n: q.tv as number };
   if (ta.n) alerts.push({ r: true, t: `Tarife değişikliği: ${ta.n} üründe GTİP yeniden kontrol edilmeli`, s: 'Yeni tarife cetvelinde kodu değişen veya kalkan ürünler var. Kodlar otomatik değiştirilmedi.', href: '/gumruk' });
