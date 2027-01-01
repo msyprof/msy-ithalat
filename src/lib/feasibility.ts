@@ -118,7 +118,10 @@ const AKTIF = () => sql`select distinct on (split_part(id, '/', 2)) * from ugd_t
 /** GTİP'in hangi ürün güvenliği tebliği listelerinde olduğu (kesin, resmî listeden). */
 export async function ugdFor(code: string) {
   const d = digits(code);
-  const rows = await sql`select k.code, k.ex, k.ek, t.id, t.name, t.birim, t.source_url, t.notes from ugd_kodlar k join (${AKTIF()}) t on t.id = k.teblig_id where ${d} like k.code || '%' order by length(k.code) desc`;
+  let rows = await sql`select k.code, k.ex, k.ek, t.id, t.name, t.birim, t.source_url, t.notes from ugd_kodlar k join (${AKTIF()}) t on t.id = k.teblig_id where ${d} like k.code || '%' order by length(k.code) desc`;
+  // Kayıtlı GTİP yeni cetvelde kapanmışsa aynı gruptaki (ilk 6 hane) kodlara bakılır; ürün yanlışlıkla "denetime tabi değil" görünmesin
+  if (!rows.length && d.length === 12) { const [a] = await sql`select exists(select 1 from tariff_versions where is_active) as v, exists(select 1 from tariff_lines l join tariff_versions v on v.id = l.version_id where v.is_active and l.code = ${d}) as var`;
+    if (a.v && !a.var) rows = (await sql`select distinct on (t.id) k.code, k.ex, k.ek, t.id, t.name, t.birim, t.source_url, t.notes from ugd_kodlar k join (${AKTIF()}) t on t.id = k.teblig_id where left(k.code, 6) = ${d.slice(0, 6)} order by t.id, k.code desc`).map(r => ({ ...r, notes: `Kayıtlı GTİP yürürlükteki cetvelde yok; aynı gruptaki ${dotted(r.code)} koduna göre gösterildi. Yeni GTİP’i girin. ${r.notes ?? ''}` })) as never; }
   const [{ n }] = await sql`select count(*)::int as n from (${AKTIF()}) t`;
   // OCR ile okunamayan kayıtlardan bu GTİP'e yakın olan var mı (ilk 6 hane)? Varsa kesin "gerekmez" denmez.
   const near = await sql`select id, r from (${AKTIF()}) t, unnest(review) r where regexp_replace(r, '\\D', '', 'g') like ${d.slice(0, 6) + '%'}`;

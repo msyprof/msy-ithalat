@@ -19,9 +19,9 @@ const TB = 'https://ticaret.gov.tr';
 
 // ───────── 1. Vergi tabloları ve tarife cetveli ─────────
 const TABLES = [
-  { kind: 'rejim' as const, ad: 'Gümrük vergisi (İthalat Rejimi)', page: TB + '/ithalat/ithalat-mevzuati/ithalat-rejimi-karari-igv-karari-ve-ithalat-tebligleri/1-ithalat-rejimi-kararikarar-sayisi3350karar-metni-ve-tablolar-konsolide-edilmis-olup-gunceldir', re: /rejim[^/]*\.zip$/i },
-  { kind: 'igv' as const, ad: 'İlave gümrük vergisi (İGV)', page: TB + '/ithalat/ithalat-mevzuati/ithalat-rejimi-karari-igv-karari-ve-ithalat-tebligleri/2-ithalatta-ilave-gumruk-vergisi-uygulanmasina-iliskin-karar-karar-sayisi-3351-karar-metni-ve-tablolar-konsolide-edilmis-olup-gunceldir', re: /[iİ]GV[^/]*\.zip$/i },
-  { kind: 'tgtc' as const, ad: 'Gümrük tarife cetveli (GTİP)', page: TB + '/gumruk-islemleri/mevzuat/cumhurbaskanligi-karari-bkk', re: /TGTC[^/]*\.zip$/i },
+  { kind: 'rejim' as const, ad: 'Gümrük vergisi (İthalat Rejimi)', page: TB + '/ithalat/ithalat-mevzuati/ithalat-rejimi-karari-igv-karari-ve-ithalat-tebligleri/1-ithalat-rejimi-kararikarar-sayisi3350karar-metni-ve-tablolar-konsolide-edilmis-olup-gunceldir', re: /rejim[^/]*\.(zip|rar)$/i },
+  { kind: 'igv' as const, ad: 'İlave gümrük vergisi (İGV)', page: TB + '/ithalat/ithalat-mevzuati/ithalat-rejimi-karari-igv-karari-ve-ithalat-tebligleri/2-ithalatta-ilave-gumruk-vergisi-uygulanmasina-iliskin-karar-karar-sayisi-3351-karar-metni-ve-tablolar-konsolide-edilmis-olup-gunceldir', re: /[iİ]GV[^/]*\.(zip|rar)$/i },
+  { kind: 'tgtc' as const, ad: 'Gümrük tarife cetveli (GTİP)', page: TB + '/gumruk-islemleri/mevzuat/cumhurbaskanligi-karari-bkk', re: /TGTC[^/]*\.(zip|rar)$/i },
 ];
 const dec = (u: string) => { const x = u.replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n))).replace(/&amp;/g, '&'); try { return decodeURIComponent(x); } catch { return x; } };
 export function findZip(html: string, re: RegExp) {
@@ -44,23 +44,23 @@ async function stepTables(log: string[]) {
       const sha = sha256(buf);
       const [cur] = T.kind === 'tgtc' ? await sql`select name, file_sha256 as sha from tariff_versions where is_active order by id desc limit 1` : await sql`select name, file_sha256 as sha from duty_sets where kind = ${T.kind} and is_active`;
       if (cur?.sha === sha) { out.push(`${T.kind}: güncel`); continue; }
-      const key = `${url}#${sha.slice(0, 16)}`, file = url.split('/').pop()!.replace(/\.zip$/i, '');
+      const key = `${url}#${sha.slice(0, 16)}`, file = url.split('/').pop()!.replace(/\.(zip|rar)$/i, '');
       const [seen] = await sql`select status, tries from oto_yukleme where kind = ${T.kind} and source_url = ${key}`;
       if (seen && (seen.status !== 'hata' || seen.tries >= 3)) { out.push(`${T.kind}: ${seen.status}`); continue; }
       const name = T.kind === 'igv' ? `İGV ${z.year || ''} (${tr(today)})`.replace('  ', ' ') : file.slice(0, 120);
       const prods = await sql`select model, regexp_replace(gtip, '\\D', '', 'g') as c from products where gtip is not null`;
       const rates = async () => T.kind === 'tgtc' ? new Map<string, string>() : new Map((await sql`select r.code, r.rate_text from duty_rates r join duty_sets s on s.id = r.set_id where s.is_active and s.kind = ${T.kind} and r.code = any(${prods.map(p => p.c as string)})`).map(r => [r.code as string, String(r.rate_text)]));
-      const before = await rates(); let sum = '', err = '';
+      const before = await rates(); let sum = '', err = '', kapanan: string[] = [];
       try {
-        if (T.kind === 'tgtc') { const r = await loadTariff(buf, name, null, 0.9); sum = `${r.leaf.toLocaleString('tr-TR')} GTİP yüklendi. Kayıtlı ${r.checked} ürün kontrol edildi, ${r.alerts} üründe uyarı var.`; }
+        if (T.kind === 'tgtc') { const r = await loadTariff(buf, name, null, 0.9); sum = `${r.leaf.toLocaleString('tr-TR')} GTİP yüklendi. Kayıtlı ${r.checked} ürün kontrol edildi, ${r.alerts} üründe uyarı var.${r.kapanan.length ? ` GTİP’i kapanan ürünleriniz: ${r.kapanan.join('; ')}. Yeni kodu müşavirinize teyit ettirip ürüne girin.` : ''}${r.yeniden ? ` ${r.yeniden} liste yeni cetvelle yeniden okunacak.` : ''}`; kapanan = r.kapanan; }
         else { const r = await loadDuty(buf, T.kind, name, null, 0.85); sum = `${r.rows.toLocaleString('tr-TR')} oran yüklendi.`; }
       } catch (e) { err = (e as Error).message.slice(0, 300); }
       const after = err ? before : await rates();
       const diff = err || !cur || T.kind === 'tgtc' ? [] : prods.filter(p => (before.get(p.c) ?? (T.kind === 'igv' ? '0' : '')) !== (after.get(p.c) ?? (T.kind === 'igv' ? '0' : ''))).map(p => `${p.model}: %${before.get(p.c) ?? '0'} → %${after.get(p.c) ?? '0'}`);
       await sql`insert into oto_yukleme ${sql({ kind: T.kind, ref: file.slice(0, 120), title: T.ad, source_url: key, published: today, effective: today, status: err ? 'hata' : 'yuklendi', summary: err || sum + (diff.length ? ` Oranı değişen ürünleriniz: ${diff.join('; ')}.` : ''), tries: 1 })}
         on conflict (kind, source_url) do update set status = excluded.status, summary = excluded.summary, tries = oto_yukleme.tries + 1, updated_at = now()`;
-      await addEvent({ fp: `oto:${T.kind}:${sha.slice(0, 16)}:${err ? 'hata' : 'ok'}`, cat: 'gumruk', kind: err || diff.length ? 'risk' : 'bilgi', level: diff.length ? 'yuksek' : err ? 'orta' : 'dusuk',
-        title: err ? `${T.ad}: yeni tablo yüklenemedi` : `${T.ad} güncellendi: ${name}`, body: err ? `${err} Eski tablo kullanılmaya devam ediyor.` : sum + (diff.length ? `\nOranı değişen ürünleriniz: ${diff.join('; ')}.` : before.size ? '\nKayıtlı ürünlerinizin oranı değişmedi.' : ''),
+      await addEvent({ fp: `oto:${T.kind}:${sha.slice(0, 16)}:${err ? 'hata' : 'ok'}`, cat: 'gumruk', kind: err || diff.length || kapanan.length ? 'risk' : 'bilgi', level: diff.length || kapanan.length ? 'yuksek' : err ? 'orta' : 'dusuk',
+        title: err ? `${T.ad}: yeni tablo yüklenemedi` : `${T.ad} güncellendi: ${name}`, body: err ? `${err} Eski tablo kullanılmaya devam ediyor.` : sum + (diff.length ? `\nOranı değişen ürünleriniz: ${diff.join('; ')}.`   : before.size ? '\nKayıtlı ürünlerinizin oranı değişmedi.' : ''),
         action: diff.length ? 'Açık dosyaların maliyet hesabını yeni oranla kontrol edin.' : null, source_name: 'T.C. Ticaret Bakanlığı', source_url: T.page, source_date: today, verified: true });
       out.push(`${T.kind}: ${err ? 'HATA ' + err.slice(0, 80) : 'YENİLENDİ'}`);
     } catch (e) { out.push(`${T.kind}: ${(e as Error).message.slice(0, 120)}`); }
@@ -122,7 +122,7 @@ async function ask(buf: Buffer, prompt: string, ref: string, max = 12000) {
 async function pool<T, R>(xs: T[], n: number, f: (x: T, i: number) => Promise<R>): Promise<R[]> { const out: R[] = []; let k = 0; await Promise.all(Array.from({ length: Math.min(n, xs.length) }, async () => { while (k < xs.length) { const i = k++; out[i] = await f(xs[i], i); } })); return out; }
 const mock = (pdf: Buffer) => { const m = pdf.toString('latin1').match(/MSY-MOCK-JSON:(\{[\s\S]*?\}):END/); return m ? JSON.parse(Buffer.from(m[1], 'latin1').toString('utf8')) : null; };
 
-export type Read = { codes: { code: string; ek: string; ex: boolean }[]; invalid: string[]; birim: string | null; yururluk: string | null; prev: string | null; prevCount: number; missing: string[]; added: number };
+export type Read = { codes: { code: string; ek: string; ex: boolean }[]; invalid: string[]; birim: string | null; yururluk: string | null; prev: string | null; prevCount: number; missing: string[]; added: number; kapanan?: string[] };
 /** Tebliğ PDF'indeki GTİP listesini okur ve sınar. prevId: karşılaştırılacak geçen yılın tebliği. */
 export async function readUgd(pdf: Buffer, ref: string, prevId: string | null): Promise<Read> {
   const P1 = `Bu sayfalar “Ürün Güvenliği ve Denetimi: ${ref}” tebliğinin bir bölümü (taranmış olabilir). Ek listelerdeki tablolarda yazan HER GTİP’i yukarıdan aşağıya sırayla, rakamları tek tek kontrol ederek yaz. Tablo dışındaki (madde metni, dipnot) sayıları yazma. Satır biçimi: "EK ADI|GTİP" ya da kodun başında/tanımında “ex” varsa "EK ADI|GTİP|ex". Ek adını sayfada yazdığı gibi kısalt (EK-1, EK-2/A gibi); bu sayfalarda ek başlığı görünmüyorsa "?" yaz. Okunamayan satırları "okunamayan" listesine koy.
@@ -149,9 +149,12 @@ JSON: {"birim":"tebliğde tanımlanan denetim birimi veya null","yururluk":"tebl
     const rows = prevId ? await sql`select code, ek, ex from ugd_kodlar where teblig_id = ${prevId} and code = any(${missing.filter(c => f.has(c))})` : [];
     codes = [...codes, ...rows.map(r => ({ code: r.code as string, ek: String(r.ek ?? ''), ex: !!r.ex }))]; missing = missing.filter(c => !f.has(c));
   }
+  // Listede olmayan eski kod, yürürlükteki cetvelde de kapanmışsa okuma eksiği değildir
+  const kapanan: string[] = []; if (v && missing.length) for (const c of missing) if (!(await sql`select 1 from tariff_lines where version_id = ${v.id} and code like ${c + '%'} limit 1`).length) kapanan.push(c);
+  missing = missing.filter(c => !kapanan.includes(c));
   const seen = new Set<string>(); codes = codes.filter(r => { const k = r.code + '|' + r.ek; if (seen.has(k)) return false; seen.add(k); return true; });
   const oldS = new Set(old), y = parts.map(p => p.yururluk).find(isDate) ?? null;
-  return { codes, invalid: [...new Set(invalid)].slice(0, 60), birim: (parts.map(p => p.birim).find(Boolean) as string) ?? null, yururluk: y, prev: prevId, prevCount: old.length, missing, added: new Set(codes.map(c => c.code).filter(c => !oldS.has(c))).size };
+  return { codes, invalid: [...new Set(invalid)].slice(0, 60), birim: (parts.map(p => p.birim).find(Boolean) as string) ?? null, yururluk: y, prev: prevId, prevCount: old.length, missing, kapanan, added: new Set(codes.map(c => c.code).filter(c => !oldS.has(c))).size };
 }
 /** Okunan liste kendiliğinden yüklenebilecek kadar güvenilir mi? */
 export function trust(r: Read): string | null {
@@ -166,7 +169,28 @@ const covers = (list: { code: string }[], g: string) => list.some(c => g.startsW
 async function impactUgd(r: { codes: { code: string }[] }, prevId: string | null) {
   const old = prevId ? await sql`select distinct code from ugd_kodlar where teblig_id = ${prevId}` as unknown as { code: string }[] : [];
   const ps = await sql`select model, regexp_replace(gtip, '\\D', '', 'g') as g from products where gtip is not null`;
-  return { yeni: ps.filter(p => p.g.length >= 8 && covers(r.codes, p.g) && !covers(old, p.g)).map(p => p.model as string), cikan: ps.filter(p => p.g.length >= 8 && !covers(r.codes, p.g) && covers(old, p.g)).map(p => p.model as string) };
+  const acik = new Set((await sql`select l.code from tariff_lines l join tariff_versions v on v.id = l.version_id where v.is_active and l.code = any(${ps.map(p => p.g as string)})`).map(x => x.code as string));
+  const cik = ps.filter(p => p.g.length >= 8 && !covers(r.codes, p.g) && covers(old, p.g));
+  return { yeni: ps.filter(p => p.g.length >= 8 && covers(r.codes, p.g) && !covers(old, p.g)).map(p => p.model as string), cikan: cik.filter(p => acik.has(p.g)).map(p => p.model as string), kapali: cik.filter(p => !acik.has(p.g)).map(p => p.model as string), ilgili: ps.filter(p => p.g.length >= 8 && covers(old, p.g)).map(p => p.model as string), ps };
+}
+
+/** Onay bekleyen listenin kayıtlı ürünlere etkisi: kullanıcı karar vermeden önce görür. risk: onaylamak yanlış sonuca yol açabilir. */
+export async function etki(x: { kind: string; data: Row | null }): Promise<{ metin: string; risk: boolean; onaylanabilir: boolean } | null> {
+  const D = x.data; if (!D) return null;
+  if (x.kind === 'ugd') {
+    const r = D as unknown as Read, im = await impactUgd({ codes: r.codes ?? [] }, r.prev ?? null), bos = !(r.codes?.length);
+    const kotu = [...(r.invalid ?? []), ...(r.missing ?? [])].map(dg).filter(c => c.length >= 6);
+    const yakin = im.ps.filter(p => kotu.some(c => c.slice(0, 6) === String(p.g).slice(0, 6))).map(p => p.model as string), dus = [...new Set([...im.cikan, ...im.kapali, ...yakin])];
+    if (dus.length) return { risk: true, onaylanabilir: !bos, metin: `Ürünlerinizi etkiliyor: ${dus.join(', ')}. Listede bu ürünlerin kod grubu eksik veya farklı okunmuş. Şimdi onaylarsanız bu ürünler yanlışlıkla “denetime tabi değil” görünebilir. Onaylamayın.` };
+    if (im.yeni.length) return { risk: true, onaylanabilir: !bos, metin: `Onaylarsanız denetime tabi olacak ürünleriniz: ${im.yeni.join(', ')}. Önce resmî metne bakın.` };
+    return { risk: false, onaylanabilir: !bos, metin: im.ilgili.length ? `Kapsamdaki ürünleriniz (${im.ilgili.join(', ')}) listede yine var; değişiklik yok.` : 'Kayıtlı ürünlerinizi ilgilendirmiyor. Onaylamanız gerekmez; bekleyebilir.' };
+  }
+  if (x.kind === 'gozetim') {
+    const l = (D.satirlar ?? []) as { kod: string }[]; if (!l.length) return { risk: true, onaylanabilir: false, metin: 'Kod okunamadığı için ürünlerinize etkisi bilinmiyor. Resmî metne bakın veya müşavirinize sorun.' };
+    const ps = (await sql`select model, regexp_replace(gtip, '\\D', '', 'g') as g from products where gtip is not null`).filter(p => l.some(k => String(p.g).startsWith(k.kod))).map(p => p.model as string);
+    return { risk: ps.length > 0, onaylanabilir: true, metin: ps.length ? `Gözetime girecek ürünleriniz: ${ps.join(', ')}. Müşavirinize sorun.` : 'Kayıtlı ürünlerinizi ilgilendirmiyor.' };
+  }
+  return null;
 }
 
 // ───────── 4. Uygulama ─────────
@@ -183,9 +207,9 @@ export async function applyRow(id: number): Promise<string> {
       for (let i = 0; i < rows.length; i += 1000) await t`insert into ugd_kodlar ${t(rows.slice(i, i + 1000))} on conflict do nothing`;
       await t`update oto_yukleme set status = 'yuklendi', updated_at = now() where id = ${id}`;
     });
-    const im = await impactUgd(r, r.prev), n = new Set(codes.map(c => c.code)).size, hit = im.yeni.length + im.cikan.length > 0;
+    const im = await impactUgd(r, r.prev), n = new Set(codes.map(c => c.code)).size, hit = im.yeni.length + im.cikan.length + im.kapali.length > 0;
     await addEvent({ fp: `oto:ugd:${x.ref}`, cat: 'gumruk', kind: hit ? 'risk' : 'bilgi', level: hit ? 'yuksek' : 'dusuk', title: `TAREKS listesi yenilendi: ÜGD ${x.ref}`,
-      body: `${r.ad}: ${n} GTİP yüklendi (${r.added} yeni, ${r.missing.length} çıkan). ${tr(x.effective)} tarihinden itibaren kullanılır.${im.yeni.length ? `\nArtık denetime tabi ürünleriniz: ${im.yeni.join(', ')}.` : ''}${im.cikan.length ? `\nBu listeden çıkan ürünleriniz: ${im.cikan.join(', ')}. Müşavirinize teyit ettirin.` : ''}${hit ? '' : '\nKayıtlı ürünleriniz için değişiklik yok.'}`,
+      body: `${r.ad}: ${n} GTİP yüklendi (${r.added} yeni, ${r.missing.length} çıkan). ${tr(x.effective)} tarihinden itibaren kullanılır.${im.yeni.length ? `\nArtık denetime tabi ürünleriniz: ${im.yeni.join(', ')}.` : ''}${im.cikan.length ? `\nBu listeden çıkan ürünleriniz: ${im.cikan.join(', ')}. Müşavirinize teyit ettirin.` : ''}${im.kapali.length ? `\nGTİP’i kapanan ürünleriniz: ${im.kapali.join(', ')}. Denetim büyük ihtimalle yeni kodla sürüyor; yeni kodu girin.` : ''}${hit ? '' : '\nKayıtlı ürünleriniz için değişiklik yok.'}`,
       source_name: `Resmî Gazete, ${tr(x.published)}`, source_url: x.source_url, source_date: x.published, verified: true, by_ai: true, effective: x.effective });
     return `ÜGD ${x.ref} yüklendi.`;
   }
@@ -249,7 +273,7 @@ async function processRow(x: Row): Promise<string> {
       await addEvent({ fp: `oto:yon:${x.source_url}`, cat: 'gumruk', kind: 'risk', level: 'yuksek', title: `Takip ettiğimiz yönetmelik ${D.tur === 'yeni' ? 'yenilendi' : 'değişti'}: ${String(D.ad ?? x.title).slice(0, 160)}`, body: `${sum}${eff ? `\nYürürlük: ${tr(eff)}.` : ''}`, action: 'Üreticinizin declaration belgesini buna göre isteyin; ayrıntıyı müşavirinize sorun.', source_name: `Resmî Gazete, ${tr(x.published)}`, source_url: x.source_url, source_date: x.published, verified: true, by_ai: true, effective: eff });
     }
     await sql`update oto_yukleme set data = ${sql.json(D as never)}, effective = ${eff}, summary = ${(why ? `${why} ` : '') + sum}, status = ${why ? 'onay' : 'hazir'}, updated_at = now() where id = ${x.id}`;
-    if (why) { await addEvent({ fp: `oto:onay:${x.source_url}`, cat: 'gumruk', kind: 'risk', level: 'orta', title: `Onayınızı bekleyen resmî liste: ${x.title.slice(0, 160)}`, body: `${why} ${sum} Siz onaylayana kadar eski liste kullanılır.`, action: 'Gümrük ve GTİP sayfasındaki “Otomatik güncellenen listeler” bölümünden bakın.', source_name: `Resmî Gazete, ${tr(x.published)}`, source_url: x.source_url, source_date: x.published, verified: true, by_ai: true }); return `${x.kind} ${x.ref}: onay bekliyor`; }
+    if (why) { const et = await etki({ kind: x.kind, data: D }); await addEvent({ fp: `oto:onay:${x.source_url}`, cat: 'gumruk', kind: 'risk', level: et?.risk ? 'yuksek' : 'orta', title: `Onayınızı bekleyen resmî liste: ${x.title.slice(0, 160)}`, body: `${why} ${sum} Siz onaylayana kadar eski liste kullanılır.${et ? `\n${et.metin}` : ''}`, action: 'Gümrük ve GTİP sayfasındaki “Otomatik güncellenen listeler” bölümünden bakın.', source_name: `Resmî Gazete, ${tr(x.published)}`, source_url: x.source_url, source_date: x.published, verified: true, by_ai: true }); return `${x.kind} ${x.ref}: onay bekliyor`; }
     return `${x.kind} ${x.ref}: okundu`;
   } catch (e) { return fail((e as Error).message); }
 }

@@ -5,7 +5,7 @@ import { inflateRawSync } from 'node:zlib';
 
 export type TariffLine = { code: string; isLeaf: boolean; heading: string; description: string; fullDesc: string; unit: string | null; duty: string | null };
 
-type Entry = { name: Buffer; data: () => Buffer };
+export type Entry = { name: Buffer; data: () => Buffer };
 export function unzip(buf: Buffer): Entry[] {
   let e = buf.length - 22;
   while (e >= 0 && buf.readUInt32LE(e) !== 0x06054b50) e--;
@@ -149,9 +149,9 @@ export function chapterLines(c: Cells): TariffLine[] {
 }
 
 /** Zip'in tamamını okur: her fasıl dosyasının ilk sayfası. */
-export function parseTariffZip(zip: Buffer): { lines: TariffLine[]; chapters: number } {
-  const entries = unzip(zip).filter(e => /(^|\/)\d{2} fas.{1,3}l[^/]*\.xls$/i.test(e.name.toString('latin1')) && !/NOTLARI/i.test(e.name.toString('latin1')));
-  if (!entries.length) throw new Error('Zip içinde fasıl dosyaları bulunamadı. Ticaret Bakanlığı sitesindeki “Dosya indir (excel formatı)” zip dosyasını yükleyin.');
+export function parseTariff(files: Entry[]): { lines: TariffLine[]; chapters: number } {
+  const entries = files.filter(e => /(^|\/)\d{2} fas.{1,3}l[^/]*\.xls$/i.test(e.name.toString('latin1')) && !/NOTLARI/i.test(e.name.toString('latin1')));
+  if (!entries.length) throw new Error('Pakette fasıl dosyaları bulunamadı. Ticaret Bakanlığı sitesindeki “Dosya indir (excel formatı)” dosyasını yükleyin.');
   const map = new Map<string, TariffLine>();
   for (const e of entries) {
     const sheets = biffSheets(cfbWorkbook(e.data()));

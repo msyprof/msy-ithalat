@@ -2,7 +2,8 @@
 import { createHash } from 'node:crypto';
 import { sql } from './db';
 import { parseDutyZip } from './duty-parse';
-import { parseTariffZip } from './tariff-parse';
+import { dotted, parseTariff } from './tariff-parse';
+import { arsivAc } from './arsiv';
 import { recheckProducts } from './gtip';
 
 const SRC = { rejim: 'Ticaret Bakanlığı · İthalat Rejimi Kararı (3350) ekli listeler, konsolide', igv: 'Ticaret Bakanlığı · İthalatta İlave Gümrük Vergisi Kararı (3351) ekli tablolar, konsolide' } as const;
@@ -24,7 +25,7 @@ export async function loadDuty(body: Buffer, kind: 'rejim' | 'igv', name: string
 }
 
 export async function loadTariff(body: Buffer, name: string, userId: string | null, minRatio = 0) {
-  const parsed = parseTariffZip(body);
+  const parsed = parseTariff(await arsivAc(body));
   const leaf = parsed.lines.filter(l => l.isLeaf).length;
   if (leaf < 1000) throw new Error(`Dosyada yalnızca ${leaf} GTİP bulundu; tam cetvel değil gibi görünüyor.`);
   const [old] = await sql`select leaf_count from tariff_versions where is_active order by id desc limit 1`;
@@ -37,5 +38,10 @@ export async function loadTariff(body: Buffer, name: string, userId: string | nu
     return v.id as number;
   });
   const re = await recheckProducts(vid);
-  return { leaf, chapters: parsed.chapters, checked: re.checked, alerts: re.alerts };
+  // Eski cetvelle okunurken kodu tanınmayan yeni listeler, yeni cetvelle bir kez daha okunur (yüklü liste o sırada yerinde kalır)
+  const yeniden = (await sql`update oto_yukleme set status = 'bekliyor', tries = 0, updated_at = now(), summary = 'Yeni tarife cetveli yüklendi; liste yeniden okunacak.'
+    where published > current_date - 120 and ((kind in ('ugd', 'gozetim') and status = 'onay') or (kind = 'ugd' and status = 'yuklendi' and jsonb_array_length(coalesce(data->'invalid', '[]'::jsonb)) > 0)) returning id`).length;
+  const kapanan = (await sql`select p.model, a.code, a.detail from tariff_alerts a join products p on p.id = a.product_id where a.version_id = ${vid} and a.kind = 'kod_yok' and a.resolved_at is null order by p.model`)
+    .map(r => `${r.model} (${dotted(r.code)}${r.detail?.candidates?.length ? ` → olası: ${r.detail.candidates.map((c: { code: string }) => dotted(c.code)).join(', ')}` : ''})`);
+  return { leaf, chapters: parsed.chapters, checked: re.checked, alerts: re.alerts, yeniden, kapanan };
 }

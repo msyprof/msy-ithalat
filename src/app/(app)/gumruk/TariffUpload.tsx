@@ -34,11 +34,11 @@ export default function TariffUpload({ suggest, startOpen, label, kind = 'tgtc' 
     <ol className="sml" style={{ margin: '0 0 10px', paddingLeft: 18 }}>
       <li>Ticaret Bakanlığı sitesinde <a href={c.page} target="_blank" rel="noopener noreferrer">{c.pageName}</a> sayfasını açın.</li>
       <li>{c.link} bağlantısına basın ({c.file}).</li>
-      <li>İnen zip dosyasını aşağıdan seçip yükleyin. Zip'i açmanıza gerek yok.</li>
+      <li>İnen dosyayı aşağıdan seçip yükleyin. Zip veya rar olabilir, açmanıza gerek yok.</li>
     </ol>
     <div className="fl" style={{ alignItems: 'flex-end' }}>
       <div><label className="sml muted" htmlFor={`tv-${kind}`}>Sürüm adı</label><input id={`tv-${kind}`} className="fi" value={name} onChange={e => setName(e.target.value)} /></div>
-      <div><label className="sml muted" htmlFor={`tf-${kind}`}>Zip dosyası</label><input id={`tf-${kind}`} className="fi" type="file" accept=".zip,application/zip" onChange={e => setFile(e.target.files?.[0] ?? null)} /></div>
+      <div><label className="sml muted" htmlFor={`tf-${kind}`}>Dosya (zip veya rar)</label><input id={`tf-${kind}`} className="fi" type="file" accept=".zip,.rar,application/zip" onChange={e => setFile(e.target.files?.[0] ?? null)} /></div>
       <button type="button" className="btn p" disabled={busy} onClick={go}>{busy ? 'Yükleniyor ve okunuyor…' : 'Tabloyu yükle'}</button>
     </div>
     {msg.e && <div className="amsg e" role="alert">{msg.e}</div>}

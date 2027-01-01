@@ -1,7 +1,7 @@
 // Ticaret Bakanlığı'nın yayınladığı İthalat Rejimi (konsolide ek listeler) ve İlave Gümrük Vergisi (İGV) zip dosyalarını okur.
 // Her listede "Diğer Ülkeler" (7. kolon / DÜ) sütunu otomatik bulunur. Çin, tercihli ülke listelerinde olmadığı için bu sütun uygulanır.
 import readXlsxFile from 'read-excel-file/node';
-import { unzip } from './tariff-parse';
+import { arsivAc } from './arsiv';
 
 export type DutyRow = { code: string; text: string; pct: number | null; list: string };
 
@@ -15,7 +15,7 @@ function parseRate(t: string): number | null {
 
 /** Zip içindeki xlsx dosyalarından GTİP → Diğer Ülkeler oranı. order: hangi listeler, hangi sırayla öncelikli. */
 export async function parseDutyZip(zip: Buffer, kind: 'rejim' | 'igv'): Promise<{ rows: DutyRow[]; files: number }> {
-  const all = unzip(zip).filter(e => /\.xlsx$/i.test(e.name.toString('latin1')));
+  const all = (await arsivAc(zip)).filter(e => /\.xlsx$/i.test(e.name.toString('latin1')));
   const label = (raw: string) => {
     const n = raw.split('/').pop()!.replace(/\.xlsx$/i, '');
     if (kind === 'igv') return /EK.?1/i.test(n) ? 'İGV Ek-1' : 'İGV Ek-2/3';

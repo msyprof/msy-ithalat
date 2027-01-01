@@ -225,7 +225,9 @@ export async function recheckProducts(newId: number) {
     else {
       const [l] = await sql`select full_desc from tariff_lines where version_id = ${newId} and code = ${d} and is_leaf`;
       if (!l) {
-        const near = await sql`select code, full_desc from tariff_lines where version_id = ${newId} and is_leaf and code like ${d.slice(0, 8) + '%'} order by code limit 6`;
+        let near = await sql`select code, full_desc from tariff_lines where version_id = ${newId} and is_leaf and code like ${d.slice(0, 8) + '%'} order by code limit 6`;
+        // 7-8. hane de bölünmüş olabilir (2027: 8507.60.00 → 8507.60.10 / 90): son 4 hanesi aynı olanlar öne alınır
+        if (!near.length) near = await sql`select code, full_desc from tariff_lines where version_id = ${newId} and is_leaf and code like ${d.slice(0, 6) + '%'} order by (right(code, 4) = ${d.slice(8)}) desc, code desc limit 6`;
         kind = 'kod_yok'; detail = { candidates: near.map(x => ({ code: x.code, desc: x.full_desc })) };
       } else if (p.old_desc && p.old_desc !== l.full_desc) { kind = 'tanim_degisti'; detail = { old: p.old_desc, new: l.full_desc }; }
     }

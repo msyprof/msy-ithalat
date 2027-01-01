@@ -1,6 +1,7 @@
 import { sql } from '@/lib/db';
 import ActionForm from '@/components/ActionForm';
 import { listYearNote } from '@/lib/feasibility';
+import { etki } from '@/lib/oto-mevzuat';
 import { otoDene, otoKarar } from './oto-actions';
 
 const AD: Record<string, string> = { ugd: 'TAREKS listesi', gozetim: 'Gözetim', rejim: 'Gümrük vergisi', igv: 'İlave gümrük vergisi', tgtc: 'Tarife cetveli', yonetmelik: 'Yönetmelik', deneme: 'Deneme okuması' };
@@ -9,7 +10,8 @@ const d = (x: string | null) => x ? x.split('-').reverse().join('.') : '—';
 
 /** Kendiliğinden güncellenen resmî listelerin durumu. */
 export default async function OtoKart({ admin }: { admin: boolean }) {
-  const rows = await sql`select id, kind, ref, title, source_url, published::text, effective::text, status, summary from oto_yukleme order by (status = 'onay') desc, (status = 'hata') desc, updated_at desc limit 25`;
+  const rows = await sql`select id, kind, ref, title, source_url, published::text, effective::text, status, summary, case when status = 'onay' then data end as data from oto_yukleme order by (status = 'onay') desc, (status = 'hata') desc, updated_at desc limit 25`;
+  const et = new Map<number, Awaited<ReturnType<typeof etki>>>(); for (const r of rows) if (r.status === 'onay') et.set(r.id, await etki(r as never).catch(() => null));
   const ugd = await sql`select split_part(id, '/', 2)::int as n, max(left(id, 4))::int as y, (array_agg(name order by left(id, 4)::int desc))[1] as name, (array_agg(id order by left(id, 4)::int desc))[1] as id from ugd_tebligler where id ~ '^[0-9]{4}/' group by 1 order by 1`;
   const regs = await sql`select name, rg, effective::text, ends::text, source_url, note from mevzuat order by konu, effective nulls first`;
   const [src] = await sql`select to_char(max(checked_at) at time zone 'Europe/Istanbul', 'DD.MM.YYYY HH24:MI') as at from radar_sources where key = 'oto_rg'`;
@@ -20,7 +22,8 @@ export default async function OtoKart({ admin }: { admin: boolean }) {
     {rows.length > 0 && <div className="scroll"><table className="t"><thead><tr><th>Liste</th><th>Yayım / yürürlük</th><th>Sonuç</th></tr></thead><tbody>
       {rows.map(r => <tr key={r.id}><td><b>{AD[r.kind]}{['ugd', 'gozetim', 'deneme'].includes(r.kind) ? ` ${r.ref}` : ''}</b><div className="sml">{/^https:/.test(r.source_url) ? <a href={r.source_url.split('#')[0]} target="_blank" rel="noopener noreferrer">{r.title}</a> : r.title}</div></td><td className="sml" style={{ whiteSpace: 'nowrap' }}>{d(r.published)}<br />{d(r.effective)}</td>
         <td><span className={`pill ${ST[r.status][0]}`}>{ST[r.status][1]}</span>{r.summary && <div className="sml">{r.summary}</div>}
-          {admin && r.status === 'onay' && <div style={{ display: 'flex', gap: 8, marginTop: 6, flexWrap: 'wrap' }}><ActionForm action={otoKarar} confirm="Resmî metni kontrol ettiniz mi? Bu liste devreye girecek."><input type="hidden" name="id" value={r.id} /><input type="hidden" name="karar" value="onay" /><button className="btn sm p">Onayla ve yükle</button></ActionForm><ActionForm action={otoKarar}><input type="hidden" name="id" value={r.id} /><input type="hidden" name="karar" value="red" /><button className="btn sm">Reddet</button></ActionForm></div>}</td></tr>)}
+          {et.get(r.id) && <div className={'amsg ' + (et.get(r.id)!.risk ? 'e' : 'o')} style={{ maxWidth: 'none', margin: '6px 0 0' }}>{et.get(r.id)!.metin}</div>}
+          {admin && r.status === 'onay' && <div style={{ display: 'flex', gap: 8, marginTop: 6, flexWrap: 'wrap' }}>{et.get(r.id)?.onaylanabilir !== false && <ActionForm action={otoKarar} confirm={(et.get(r.id)?.risk ? et.get(r.id)!.metin + ' ' : '') + 'Yine de devreye girsin mi?'}><input type="hidden" name="id" value={r.id} /><input type="hidden" name="karar" value="onay" /><button className={'btn sm' + (et.get(r.id)?.risk ? '' : ' p')}>Onayla ve yükle</button></ActionForm>}<ActionForm action={otoKarar}><input type="hidden" name="id" value={r.id} /><input type="hidden" name="karar" value="red" /><button className="btn sm">Reddet</button></ActionForm></div>}</td></tr>)}
     </tbody></table></div>}
     <details style={{ marginTop: 10 }}><summary className="sml" style={{ cursor: 'pointer', fontWeight: 600 }}>İzlenen yönetmelikler ({regs.length})</summary><div className="scroll"><table className="t"><tbody>{regs.map((r, i) => <tr key={i}><td className="sml"><b>{r.source_url ? <a href={r.source_url} target="_blank" rel="noopener noreferrer">{r.name}</a> : r.name}</b>{r.rg ? ` · ${r.rg}` : ''}{r.note ? <div className="muted">{r.note}</div> : null}</td><td className="sml" style={{ whiteSpace: 'nowrap' }}>{r.ends && r.ends < today ? <span className="pill n">{d(r.ends)} bitti</span> : r.effective && r.effective > today ? <span className="pill w">{d(r.effective)} başlıyor</span> : r.ends ? <span className="pill w">{d(r.ends)} bitiyor</span> : <span className="pill ok">Yürürlükte</span>}</td></tr>)}</tbody></table></div></details>
     <details style={{ marginTop: 8 }}><summary className="sml" style={{ cursor: 'pointer', fontWeight: 600 }}>TAREKS listeleri ({ugd.length} tebliğ)</summary><div className="scroll"><table className="t"><tbody>{ugd.map(u => <tr key={u.n}><td className="sml"><b>ÜGD {u.id}</b> · {u.name}</td><td><span className={'pill ' + (u.y >= Number(today.slice(0, 4)) ? 'ok' : 'w')}>{u.y}</span></td></tr>)}</tbody></table></div>
