@@ -43,7 +43,7 @@ export default async function Panel() {
     const err = x.docs.filter(d => d.ai_status === 'hata').length; if (err) alerts.push({ r: false, t: `${no}: ${err} belge okunamadı`, s: 'Belgeyi yeniden okutun veya değerleri elle girin.', href: base + 'belgeler' });
   }
   if (can(me.role, 'radar')) {
-    for (const r of q.radar as { title: string; body: string }[]) alerts.push({ r: true, t: `Radar: ${r.title}`, s: String(r.body).split('\n')[0].slice(0, 160), href: '/radar' });
+    for (const r of q.radar as { title: string; body: string }[]) alerts.push({ r: true, t: `Radar: ${r.title}`, s: (String(r.body).split('\n').find(l => /ürünleriniz|ürünlerinizi/i.test(l)) ?? String(r.body).split('\n')[0]).slice(0, 240), href: '/radar' });
     const limit = Number((q.budget as { aylik_usd?: number } | null)?.aylik_usd ?? 15), spent = Number(q.spent ?? 0), over = limit > 0 && spent >= limit;
     const bal = await aiBalance(); if (bal?.low) alerts.push({ r: bal.left <= 1, t: bal.left <= 0 ? 'Yapay zekâ bakiyesi bitti' : 'Yapay zekâ bakiyesi azaldı', s: `Kalan yaklaşık ${bal.left.toFixed(2).replace('.', ',')} $. Bakiye bitince belge okuma ve GTİP sorguları durur.`, href: '/yapay-zeka' });
     if (limit > 0 && spent >= limit * 0.8) alerts.push({ r: over, t: over ? 'Aylık yapay zekâ bütçesi doldu' : 'Yapay zekâ bütçesinin %80’i kullanıldı', s: `${spent.toFixed(2)} $ / ${limit} $. ${over ? 'Radarın yapay zekâ işleri ay sonuna kadar durdu.' : ''}`, href: '/radar?sekme=ayarlar' });
