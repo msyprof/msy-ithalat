@@ -15,6 +15,10 @@ export async function loadDuty(body: Buffer, kind: 'rejim' | 'igv', name: string
   if (p.rows.length < min) throw new Error(`Dosyada yalnızca ${p.rows.length} oran bulundu. ${kind === 'rejim' ? 'İthalat Rejimi “Ekler için tıklayınız” zip dosyasını' : 'İGV “Ek-1, Ek-2 ve Ek-3” zip dosyasını'} yüklediğinizden emin olun.`);
   const [old] = await sql`select row_count from duty_sets where kind = ${kind} and is_active`;
   if (minRatio && old && p.rows.length < old.row_count * minRatio) throw new Error(`Yeni dosyada ${p.rows.length} oran var, eskisinde ${old.row_count}. Dosya eksik olabilir; otomatik yüklenmedi.`);
+  // Sütun kayması koruması: yıldan yıla oranların çoğu aynı kalır; yarısından fazlası değişmişse dosya yanlış sütundan okunmuş olabilir
+  const eski = new Map((await sql`select r.code, r.rate_text from duty_rates r join duty_sets s on s.id = r.set_id where s.kind = ${kind} and s.is_active`).map(r => [r.code as string, String(r.rate_text)]));
+  const ortak = p.rows.filter(r => eski.has(r.code)), degisen = ortak.filter(r => eski.get(r.code) !== r.text.slice(0, 200)).length;
+  if (ortak.length > 300 && degisen > ortak.length * 0.5) throw new Error(`Yeni dosyada ${ortak.length} ortak kodun ${degisen} tanesinin oranı farklı. Tablo düzeni değişmiş olabilir; yanlış oran girmemesi için yüklenmedi.`);
   await sql.begin(async t => {
     const [s] = await t`insert into duty_sets ${t({ kind, name, source: SRC[kind], file_sha256: sha256(body), row_count: p.rows.length, loaded_by: userId })} returning id`;
     const rows = p.rows.map(r => ({ set_id: s.id, code: r.code, rate_text: r.text.slice(0, 200), rate_pct: r.pct, list_name: r.list }));

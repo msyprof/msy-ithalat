@@ -1,12 +1,23 @@
 // Ticaret Bakanlığı'nın yayınladığı İthalat Rejimi (konsolide ek listeler) ve İlave Gümrük Vergisi (İGV) zip dosyalarını okur.
-// Her listede "Diğer Ülkeler" (7. kolon / DÜ) sütunu otomatik bulunur. Çin, tercihli ülke listelerinde olmadığı için bu sütun uygulanır.
+// Her listede "Diğer Ülkeler" (DÜ ya da son numaralı sütun) otomatik bulunur. Çin, tercihli ülke listelerinde olmadığı için bu sütun uygulanır.
 import readXlsxFile from 'read-excel-file/node';
 import { arsivAc } from './arsiv';
 
 export type DutyRow = { code: string; text: string; pct: number | null; list: string };
 
-const DU = /^(7|D\.?\s?Ü\.?)$/i;
 const pad = (d: string) => (d.length === 11 ? '0' + d : d);
+const DU = /^D\.?\s?Ü\.?$/i;
+/** "Diğer Ülkeler" sütunu: başlıkta DÜ yazar ya da sütunlar 1'den numaralıdır ve son numara DÜ'dür (2026'da 7, 2027'de araya ülke grubu eklendiği için 8). */
+export function duKolon(data: unknown[][]): { col: number; start: number } | null {
+  const H = Math.min(10, data.length); let bas = H;
+  for (let r = 0; r < H; r++) if (pad(String(data[r]?.[0] ?? '').replace(/\D/g, '')).length === 12) { bas = r; break; }   // ilk oran satırı
+  for (let r = 0; r < bas; r++) { const i = (data[r] ?? []).findIndex(c => c != null && DU.test(String(c).trim())); if (i > 0) return { col: i, start: r + 1 }; }
+  const no = new Map<number, { col: number; r: number }>();
+  for (let r = 0; r < bas; r++) (data[r] ?? []).forEach((c, i) => { const s = String(c ?? '').trim(); if (i > 0 && /^\d{1,2}$/.test(s) && !no.has(Number(s))) no.set(Number(s), { col: i, r }); });
+  const son = Math.max(0, ...no.keys()); if (son < 4) return null;
+  for (let n = 1; n <= son; n++) if (!no.has(n) || (n > 1 && no.get(n)!.col <= no.get(n - 1)!.col)) return null;   // 1, 2, 3… eksiksiz ve soldan sağa değilse tahmin yürütülmez
+  return { col: no.get(son)!.col, start: no.get(son)!.r + 1 };
+}
 function parseRate(t: string): number | null {
   const s = t.replace(/\(\d+\)/g, '').trim();
   if (!/^\d+([.,]\d+)?$/.test(s)) return null; // MIN/MAX EUR gibi bileşik oranlar: metin olarak gösterilir
@@ -30,9 +41,7 @@ export async function parseDutyZip(zip: Buffer, kind: 'rejim' | 'igv'): Promise<
     const sheets = await readXlsxFile(e.data()) as unknown as { sheet: string; data: unknown[][] }[];
     files++;
     for (const sh of sheets) {
-      let col = -1, start = 0;
-      for (let r = 0; r < Math.min(10, sh.data.length) && col < 0; r++) sh.data[r].forEach((c, i) => { if (col < 0 && c != null && DU.test(String(c).trim())) { col = i; start = r + 1; } });
-      if (col < 0) continue;
+      const k = duKolon(sh.data); if (!k) continue; const { col, start } = k;
       for (let r = start; r < sh.data.length; r++) {
         const row = sh.data[r]; if (!row) continue;
         const d = pad(String(row[0] ?? '').replace(/\D/g, ''));

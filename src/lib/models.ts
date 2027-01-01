@@ -24,7 +24,7 @@ export type Slot = 'CE' | 'UB' | 'urun' | 'koli';
 export type SlotDoc = { id: string; name: string; status: string; mismatch: boolean };
 export type SlotCell = { docs: SlotDoc[]; pending: boolean; opt?: boolean };
 /** Yalnızca pil tebliğine (ÜGD …/15, Ticaret Bakanlığı) tabi aküler: CE belgesi ve uygunluk beyanı ithalatta aranmaz. 8507.60.00.00.40 ayrıca CE tebliğindedir. */
-export const batteryOnly = (gtip: unknown) => { const g = String(gtip ?? '').replace(/\D/g, ''); return /^850[67]/.test(g) && g !== '850760000040'; };
+export const batteryOnly = (gtip: unknown) => { const g = String(gtip ?? '').replace(/\D/g, ''); return /^850[67]/.test(g) && !/^850760\d{4}40$/.test(g); };
 export type ModelSlots = { model: string; slots: Record<Slot, SlotCell> };
 const isSlot = (d: Rec, s: Slot) => s === 'CE' || s === 'UB' ? d.doc_type === s : d.doc_type === 'ET' && (d.label_kind ?? (d.ai_data ? (d.ai_data.label_type === 'koli' ? 'koli' : 'urun') : null)) === s;
 /** Okunmuş belge bu modeli kapsıyor mu? */
