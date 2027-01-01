@@ -6,7 +6,7 @@ import ActionForm from '@/components/ActionForm';
 import { rereadDoc } from '@/app/(app)/belgeler/actions';
 import type { RaporDoc, RaporModel } from '@/lib/rapor-slot';
 
-const P: Record<RaporDoc['durum'], [string, string]> = { ok: ['ok', 'Var'], kismi: ['w', 'Yalnız bir bölümü var'], okunuyor: ['w', 'Okunuyor'], hata: ['r', 'Okunamadı'], anlasilmadi: ['r', 'Bu konunun raporu değil'] };
+const P: Record<RaporDoc['durum'], [string, string]> = { ok: ['ok', 'Var'], elle: ['w', 'Raporda bu model yazmıyor'], kismi: ['w', 'Yalnız bir bölümü var'], okunuyor: ['w', 'Okunuyor'], hata: ['r', 'Okunamadı'], anlasilmadi: ['r', 'Bu konunun raporu değil'] };
 export const YenidenOku = ({ id }: { id: string }) => <ActionForm action={rereadDoc}><input type="hidden" name="id" value={id} /><button className="btn sm p">Yeniden oku</button></ActionForm>;
 
 /** Her ürün kalemi için gereken test raporları: konu konu, her birinin kendi yükleme düğmesi. */

@@ -4,7 +4,7 @@ import { dirKey } from './directives';
 import { assignedTo, batteryOnly, readCovers, sameModel } from './models';
 
 type Rec = Record<string, any>;
-export type RaporDoc = { id: string; name: string; durum: 'ok' | 'kismi' | 'okunuyor' | 'hata' | 'anlasilmadi'; sertifika: boolean };
+export type RaporDoc = { id: string; name: string; durum: 'ok' | 'elle' | 'kismi' | 'okunuyor' | 'hata' | 'anlasilmadi'; sertifika: boolean };
 export type RaporSatir = { konu: string; ad: string; ipucu: string; docs: RaporDoc[]; opt: boolean; elde: boolean; eksik: boolean };
 export type RaporModel = { model: string; satirlar: RaporSatir[] };
 export const RAPOR_AD: Record<string, [string, string]> = {
@@ -34,11 +34,12 @@ export function raporSlots(items: Rec[], docs: Rec[], kararlar: string[], today:
         const l: RaporDoc[] = [];
         for (const d of mine) {
           const hedef = d.source_path === 'istenen:' + k, s = d.ai_status === 'okundu' && d.ai_data ? supports(d.ai_data, k) : null;
-          const durum = s === 'tam' ? 'ok' as const : s === 'kismi' ? 'kismi' as const : !hedef ? null : d.ai_status === 'hata' || yarida(d) ? 'hata' as const : d.ai_status === 'okundu' ? 'anlasilmadi' as const : 'okunuyor' as const;
+          const durum = s === 'tam' ? (readCovers(d, m) || d.doc_type === 'CE' ? 'ok' as const : 'elle' as const) : s === 'kismi' ? 'kismi' as const : !hedef ? null : d.ai_status === 'hata' || yarida(d) ? 'hata' as const : d.ai_status === 'okundu' ? 'anlasilmadi' as const : 'okunuyor' as const;
+          // Kullanıcının bu modele bağladığı ama üzerinde bu model yazmayan rapor: yeterli sayılır, açıkça belirtilir; modeli yazan rapor varsa gösterilmez
           if (durum) { l.push({ id: String(d.id), name: d.original_name, durum, sertifika: d.doc_type === 'CE' }); used.add(String(d.id)); }
         }
-        const tamam = l.some(x => x.durum === 'ok'), elde = kararlar.includes('belgem:' + k);
-        satirlar.push({ konu: k, ad: RAPOR_AD[k][0], ipucu: RAPOR_AD[k][1], docs: tamam ? l.filter(x => x.durum === 'ok') : l, opt: false, elde, eksik: !tamam && !elde && !l.some(x => x.durum === 'okunuyor') });
+        const tamam = l.some(x => x.durum === 'ok'), elle = l.some(x => x.durum === 'elle'), elde = kararlar.includes('belgem:' + k);
+        satirlar.push({ konu: k, ad: RAPOR_AD[k][0], ipucu: RAPOR_AD[k][1], docs: tamam ? l.filter(x => x.durum === 'ok') : l, opt: false, elde, eksik: !tamam && !elle && !elde && !l.some(x => x.durum === 'okunuyor') });
       }
     }
     if (satirlar.length) rows.push({ model: m, satirlar });

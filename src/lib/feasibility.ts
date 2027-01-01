@@ -115,7 +115,7 @@ export async function listYearNote(): Promise<string | null> {
     const atla = new Set<number>();
     for (const o of okunan) { if (!eski.includes(o.n)) continue; const D = o.data as { codes?: { code: string }[]; invalid?: string[] } | null; if (!D?.codes?.length) continue;
       const eskiKod = (await sql`select distinct k.code from ugd_kodlar k where split_part(k.teblig_id, '/', 2)::int = ${o.n}`).map(r => r.code as string);
-      if (![...eskiKod, ...D.codes.map(c => c.code), ...(D.invalid ?? []).map(digits)].some(c => c && deger(c))) atla.add(o.n); }
+      if (![...eskiKod, ...D.codes.map(c => c.code), ...(D.invalid ?? []).map(digits)].some(c => c.length >= 4 && deger(c))) atla.add(o.n); }
     eski = eski.filter(n => !atla.has(n));
   }
   if (eski.length) return `TAREKS listelerinden ${eski.length === rows.length ? 'hiçbiri' : `${eski.length} tanesi (tebliğ no: ${eski.join(', ')})`} ${eski.length === rows.length ? 'henüz' : ''} ${now} yılına yenilenmedi. Sistem Resmî Gazete’yi her sabah kontrol edip yenisini kendiliğinden yükler; o zamana kadar bu listelerdeki sonuçları müşavirinize teyit ettirin.`.replace(/\s+/g, ' ');
