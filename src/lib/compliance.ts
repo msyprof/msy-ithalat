@@ -1,11 +1,22 @@
 // Sertifika ve etiket kontrolü (Aşama 7). Yapay zekâ okur; kurallar burada.
 import { matchModels, coversModel, sameModel, normModel } from './models';
-import { productType, requiredDirs, hasReg, isFuture } from './doc-rules';
+import { fold, productType, requiredDirs, hasReg, isFuture } from './doc-rules';
 import { dirKey } from './directives';
 import { dirName } from './declaration';
 type AnyRec = Record<string, any>;
 export type CItem = { doc: string; label: string; status: 'ok' | 'bad' | 'warn'; note: string };
-const words = (s: unknown) => new Set(String(s ?? '').toUpperCase().replace(/CO\.?|LTD\.?|LIMITED|COMPANY|CORP\.?|INC\.?|GROUP|TRADING|INDUSTRY|INDUSTRIAL|TECHNOLOGY|MANUFACTUR\w*|[,.()&]/g, ' ').split(/\s+/).filter(w => w.length >= 3));
+/** İki kelime aynı mı? Yazım hatası hoş görülür: ZANLİ = ZHANLI, YONKGANK = YONGKANG. */
+const benzer = (a: string, b: string) => {
+  if (a === b) return true; const n = Math.min(a.length, b.length), izin = n >= 8 ? 3 : n >= 5 ? 1 : 0; if (!izin || Math.abs(a.length - b.length) > izin) return false;
+  let p = Array.from({ length: b.length + 1 }, (_, k) => k);
+  for (let i = 1; i <= a.length; i++) { const q = [i]; for (let k = 1; k <= b.length; k++) q[k] = Math.min(p[k] + 1, q[k - 1] + 1, p[k - 1] + (a[i - 1] === b[k - 1] ? 0 : 1)); p = q; }
+  return p[b.length] <= izin;
+};
+/** Firmayı ayırt etmeyen kelimeler: şirket türü, iş kolu ve şehir. */
+const GENEL = ['limited', 'company', 'corp', 'corporation', 'group', 'trading', 'trade', 'industry', 'industrial', 'industries', 'technology', 'manufacturing', 'manufactury', 'manufacturer', 'manufacture', 'machinery', 'machine', 'tools', 'tool', 'electric', 'import', 'export', 'hardware', 'factory', 'yongkang', 'zhejiang', 'ningbo', 'jinhua', 'hangzhou', 'shanghai', 'china'];
+const words = (s: unknown) => { const l = fold(s).split(/[^a-z0-9]+/).filter(w => w.length >= 3 && w !== 'ltd' && w !== 'inc'), oz = l.filter(w => !GENEL.some(g => benzer(w, g))); return oz.length ? oz : l; };
+/** Belgedeki firma ile tedarikçi kaydı aynı firma mı? */
+export const ayniFirma = (a: unknown, b: unknown) => { const y = words(b); return words(a).some(w => y.some(z => benzer(w, z))); };
 
 function modelRow(doc: string, written: string[], models: string[], assigned: string[]): CItem {
   const label = 'Model', w = written.map(String).filter(Boolean), mine = models.filter(m => assigned.some(a => sameModel(a, m)));
@@ -25,8 +36,7 @@ export function checkCertificate(cert: AnyRec, models: string[], supplierName: s
   if (!opts.skipModels) out.push(motorBelgesi ? { doc: 'Motor emisyon belgesi', label: 'Model', status: 'ok', note: `Bu belge motora verilir, makine modeli yazmaz. Belgedeki motor: ${motorlar.join(', ') || 'okunamadı'}. ${[...new Set(benzinli)].join(', ')} üzerindeki motorun adı bunlardan biri olmalı.` } : modelRow(doc, cert.models_covered ?? [], models, opts.assigned ?? []));
   if (/^\s*same\s+as/i.test(String(cert.manufacturer ?? ''))) cert = { ...cert, manufacturer: cert.holder ?? cert.applicant ?? null };   // “Same as holder”: üretici, belge sahibidir
   if (cert.manufacturer) {
-    const a = words(cert.manufacturer), b = words(supplierName);
-    const same = [...a].some(w => b.has(w));
+    const same = ayniFirma(cert.manufacturer, supplierName);
     out.push({ doc, label: 'Üretici adı', status: same ? 'ok' : 'warn', note: same ? `Üretici: ${cert.manufacturer}` : `Belgedeki üretici (${cert.manufacturer}) tedarikçi unvanından (${supplierName}) farklı. Üretici başka firma olabilir; teyit edin.` });
   }
   if (cert.issue_date) out.push(cert.issue_date > todayIso ? { doc, label: 'Tarih', status: 'bad', note: `Belge tarihi (${cert.issue_date}) ileri bir tarih.` } : { doc, label: 'Tarih', status: 'ok', note: `Düzenleme tarihi ${cert.issue_date.split('-').reverse().join('.')}` });
