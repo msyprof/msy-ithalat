@@ -1,5 +1,5 @@
 // Sertifika ve etiket kontrolü (Aşama 7). Yapay zekâ okur; kurallar burada.
-import { matchModels, coversModel, sameModel } from './models';
+import { matchModels, coversModel, sameModel, normModel } from './models';
 import { productType, requiredDirs, hasReg, isFuture } from './doc-rules';
 import { dirKey } from './directives';
 import { dirName } from './declaration';
@@ -83,6 +83,21 @@ export function checkLabel(l: AnyRec, models: string[], items: AnyRec[] = [], op
     out.push(b('manufacturer_info', 'Üretici bilgisi', true));
     out.push(b('batch_or_serial', 'Parti / seri numarası', true));
   }
-  if (l.voltage != null || l.label_type !== 'koli') out.push({ doc, label: 'Teknik değerler (V vb.)', status: l.voltage ? 'ok' : 'warn', note: l.voltage ? String(l.voltage) : 'Görünmüyor' });
+  if (l.voltage != null || l.label_type !== 'koli') {
+    // Benzinli üründe voltaj olmaz; motor gücü veya devir yeterlidir
+    const benzin = found.some(m => { const i = items.find(x => sameModel(x.model, m)); return !!i && !!productType(i.description, i.gtip)?.petrol; }), deger = l.voltage || (benzin ? l.power_or_speed : null);
+    out.push({ doc, label: benzin ? 'Teknik değerler (güç, devir)' : 'Teknik değerler (V vb.)', status: deger ? 'ok' : 'warn', note: deger ? String(deger) : 'Görünmüyor' });
+  }
   return out;
+}
+/** Bir üründe birden çok etiket olabilir (ön plaka + ithalatçı etiketi). Bilgi fotoğraflardan birinde varsa tamamdır; hiçbirinde yoksa bir kez yazılır. */
+export function etiketBirlestir<T extends CItem>(rows: (T & { docId: string; name: string })[]): (T & { docId: string; name: string })[] {
+  const ana = (r: CItem) => r.doc.startsWith('Ürün etiketi') && r.label !== 'Model' && !r.doc.endsWith('okunamadı'), model = (r: CItem) => normModel(r.doc.split(' · ').slice(1).join(' · '));
+  const key = (r: CItem) => model(r) + '|' + r.label, grup = new Map<string, (T & { docId: string; name: string })[]>();
+  for (const r of rows) if (ana(r)) grup.set(key(r), [...(grup.get(key(r)) ?? []), r]);
+  return rows.flatMap(r => {
+    const g = ana(r) ? grup.get(key(r))! : []; if (g.length < 2 || r.status === 'ok') return [r];
+    const var_ = g.find(x => x.status === 'ok'); if (var_) return [{ ...r, status: 'ok' as const, note: `Bu ürünün öbür etiketinde var (${var_.name})` }];
+    const en = g.find(x => x.status === 'bad') ?? g[0]; return r === en ? [{ ...r, note: `${r.note.replace(/\.$/, '')}. ${g.length} fotoğrafın hiçbirinde okunamadı.` }] : [];
+  });
 }

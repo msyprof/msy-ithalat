@@ -2,7 +2,7 @@ import 'server-only';
 import { ceCompareAll, ceCoverage } from './doccompare';
 // Bir dosyanın tüm kontrollerini (belge karşılaştırma, ödeme, sertifika, etiket) tek yerde hesaplar.
 import { compareFile, comparePayments, type Check } from './compare';
-import { checkCertificate, checkLabel, type CItem } from './compliance';
+import { checkCertificate, checkLabel, etiketBirlestir, type CItem } from './compliance';
 import { labelVsCe } from './etiket-ce';
 import { todayIst } from './domain';
 import { modelSlots, coversModel, extraLabels } from './models';
@@ -34,12 +34,13 @@ export function analyze(f: AnyRec, items: AnyRec[], docs: AnyRec[], payments: An
   const slots = modelSlots(items, docs);
   const tests = docs.filter(d => d.doc_type === 'TR' && d.ai_status === 'okundu' && d.ai_data);
   const noTest = tests.length ? models.filter(m => !tests.some(d => coversModel(d.ai_data.models_covered, m))) : [];
-  const label: (CItem & { docId: string; name: string })[] = [];
+  const ham: (CItem & { docId: string; name: string })[] = [];
   for (const d of docs) if (d.doc_type === 'ET' && d.ai_status === 'okundu' && d.ai_data)
-    for (const c of checkLabel(d.ai_data, models, items, { kind: d.label_kind, assigned: (d.item_models ?? []).filter((m: string) => !extraLabels(d).some(l => coversModel(l.model, m))) })) label.push({ ...c, docId: d.id, name: d.original_name });
+    for (const c of checkLabel(d.ai_data, models, items, { kind: d.label_kind, assigned: (d.item_models ?? []).filter((m: string) => !extraLabels(d).some(l => coversModel(l.model, m))) })) ham.push({ ...c, docId: d.id, name: d.original_name });
   // Aynı fotoğraftaki diğer etiketler (akü gibi): dosyadaki bir kaleme aitse kontrol edilir. Küçük yazıda okuma yanılabilir; eksik görünen kırmızı değil sarı olur
   for (const d of docs) for (const l of extraLabels(d)) if (models.some(m => coversModel(l.model, m)))
-    for (const c of checkLabel(l, models, items)) label.push({ ...c, status: c.status === 'bad' ? 'warn' : c.status, docId: d.id, name: d.original_name });
+    for (const c of checkLabel(l, models, items)) ham.push({ ...c, status: c.status === 'bad' ? 'warn' : c.status, docId: d.id, name: d.original_name });
+  const label = etiketBirlestir(ham);
   const lce = labelVsCe(items, docs);
   const bad = checks.filter(c => c.status === 'bad');
   const open = bad.filter(c => !dec.has(c.key));

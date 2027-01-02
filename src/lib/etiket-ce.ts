@@ -1,6 +1,6 @@
 // Ürün etiketi ↔ aynı modelin CE sertifikası, declaration'ı ve test raporları. Bilgi bir tarafta okunamadıysa "uyumlu" denmez.
 import { coversModel, extraLabels, imzaBelirsiz, readCovers, batteryOnly } from './models';
-import { companyKey } from './doc-rules';
+import { companyKey, productType } from './doc-rules';
 
 type Rec = Record<string, any>;
 export type LceRow = { ad: string; etiket: string; belge: string; status: 'ok' | 'fark' | 'yok' };
@@ -22,7 +22,7 @@ export function labelVsCe(items: Rec[], docs: Rec[]): Lce[] {
     if (!lab.length) continue;
     const ev = live.filter(d => ['CE', 'UB', 'TR'].includes(d.doc_type) && readCovers(d, m) && !imzaBelirsiz(d)), ce = ev.filter(d => d.doc_type !== 'TR');
     const base = { model: m, docs: ev.map(d => ({ id: String(d.id), name: String(d.original_name) })) };
-    const pil = batteryOnly(i.gtip);
+    const pil = batteryOnly(i.gtip), benzin = !!productType(i.description, i.gtip)?.petrol;   // benzinli üründe voltaj karşılaştırılmaz
     if (!ce.length) { const isaret = lab.some(l => l.ce_mark);
       out.push({ ...base, rows: [], status: pil ? 'gerekmez' : 'yok', note: pil ? 'Akü için CE belgesi ithalatta aranmaz.' : isaret ? 'Etikette CE işareti var, ama dosyada bu modelin CE sertifikası veya declaration’ı yok.' : 'Dosyada bu modelin CE sertifikası veya declaration’ı yok.' }); continue; }
     const row = (ad: string, e: string[], b: string[], eq: (a: string[], c: string[]) => boolean): LceRow => ({ ad, etiket: e.join(' / ') || 'okunamadı', belge: b.join(' / ') || 'yazmıyor', status: !e.length || !b.length ? 'yok' : eq(e, b) ? 'ok' : 'fark' });
@@ -30,10 +30,10 @@ export function labelVsCe(items: Rec[], docs: Rec[]): Lce[] {
     const rows: LceRow[] = [{ ad: 'Model', etiket: m, belge: m, status: 'ok' },
       row('Üretici', uniq(lab.map(l => l.manufacturer_name)), uniq(ev.map(d => d.ai_data.manufacturer)), isim),
       row('Marka', uniq(lab.map(l => l.brand)), uniq(ev.map(d => d.ai_data.brand)), isim),
-      row('Voltaj', uniq(lab.map(l => l.voltage)), uniq(ev.map(d => d.ai_data.rated_voltage)), (a, c) => { const v = c.flatMap(volts); return a.every(x => { const n = volts(x); return n.length > 0 && n.some(y => v.includes(y) || (pil && v.some(z => ayniPaket(y, z)))); }); })];
-    const vr = rows[3], ev2 = vr.etiket.match(/\d/) ? volts(vr.etiket) : [], bv = volts(vr.belge), cift = vr.status === 'ok' && ev2.some(y => !bv.includes(y));   // normal ve tam dolu voltaj yazılmış
+      ...(benzin ? [] : [row('Voltaj', uniq(lab.map(l => l.voltage)), uniq(ev.map(d => d.ai_data.rated_voltage)), (a, c) => { const v = c.flatMap(volts); return a.every(x => { const n = volts(x); return n.length > 0 && n.some(y => v.includes(y) || (pil && v.some(z => ayniPaket(y, z)))); }); })])];
+    const vr = rows[3] as LceRow | undefined, ev2 = vr?.etiket.match(/\d/) ? volts(vr.etiket) : [], bv = volts(vr?.belge ?? ''), cift = vr?.status === 'ok' && ev2.some(y => !bv.includes(y));   // normal ve tam dolu voltaj yazılmış
     const fark = rows.filter(r => r.status === 'fark').map(r => r.ad.toLocaleLowerCase('tr')), yok = rows.filter(r => r.status === 'yok').map(r => r.ad.toLocaleLowerCase('tr')), asil = yok.filter(x => x !== 'marka');   // sertifikalarda marka çoğu zaman yazmaz
-    out.push({ ...base, rows, status: fark.length ? 'fark' : asil.length ? 'kismi' : 'ok', note: (fark.length ? `Farklı: ${fark.join(', ')}.` : !asil.length && yok.length ? 'Model, üretici ve voltaj aynı. Marka karşılaştırılamadı.' : yok.length ? `Karşılaştırılamayan: ${yok.join(', ')}. Diğerleri aynı.` : 'Model, üretici, marka ve voltaj aynı.') + (cift ? ` Voltaj iki türlü yazılmış (${vr.etiket} ve ${vr.belge}): biri akünün normal, öbürü tam dolu voltajı. Sorun değil.` : '') });
+    out.push({ ...base, rows, status: fark.length ? 'fark' : asil.length ? 'kismi' : 'ok', note: (fark.length ? `Farklı: ${fark.join(', ')}.` : !asil.length && yok.length ? `Model${benzin ? '' : ', üretici'} ${benzin ? 've üretici' : 've voltaj'} aynı. Marka karşılaştırılamadı.` : yok.length ? `Karşılaştırılamayan: ${yok.join(', ')}. Diğerleri aynı.` : (benzin ? 'Model, üretici ve marka aynı.' : 'Model, üretici, marka ve voltaj aynı.')) + (cift && vr ? ` Voltaj iki türlü yazılmış (${vr.etiket} ve ${vr.belge}): biri akünün normal, öbürü tam dolu voltajı. Sorun değil.` : '') });
   }
   return out;
 }
