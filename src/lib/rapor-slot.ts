@@ -4,7 +4,7 @@ import { dirKey } from './directives';
 import { assignedTo, batteryOnly, readCovers, sameModel } from './models';
 
 type Rec = Record<string, any>;
-export type RaporDoc = { id: string; name: string; durum: 'ok' | 'elle' | 'kismi' | 'okunuyor' | 'hata' | 'anlasilmadi'; sertifika: boolean };
+export type RaporDoc = { id: string; name: string; durum: 'ok' | 'motor' | 'elle' | 'kismi' | 'okunuyor' | 'hata' | 'anlasilmadi'; sertifika: boolean; motor?: string };
 export type RaporSatir = { konu: string; ad: string; ipucu: string; docs: RaporDoc[]; opt: boolean; elde: boolean; eksik: boolean };
 export type RaporModel = { model: string; satirlar: RaporSatir[] };
 export const RAPOR_AD: Record<string, [string, string]> = {
@@ -16,6 +16,7 @@ export const RAPOR_AD: Record<string, [string, string]> = {
   '2000/14': ['Gürültü ölçüm raporu', 'Ses gücü (LwA) değeri ve 2000/14 yazar.'],
 };
 const MSDS = /msds|sds\b|un ?38[.,]?3/i;
+const motorAdi = (d: Rec) => (Array.isArray(d.ai_data?.models_covered) ? d.ai_data.models_covered : []).map((x: unknown) => String(x).trim()).filter(Boolean).slice(0, 5).join(', ');
 /** Okuma 10 dakikadan uzun sürdüyse yarıda kalmıştır. */
 export const yarida = (d: Rec) => d.ai_status === 'okunuyor' && Date.now() - new Date(d.ai_read_at ?? d.uploaded_at).getTime() > 600_000;
 
@@ -34,12 +35,14 @@ export function raporSlots(items: Rec[], docs: Rec[], kararlar: string[], today:
         const l: RaporDoc[] = [];
         for (const d of mine) {
           const hedef = d.source_path === 'istenen:' + k, s = d.ai_status === 'okundu' && d.ai_data ? supports(d.ai_data, k) : null;
-          const durum = s === 'tam' ? (readCovers(d, m) || d.doc_type === 'CE' ? 'ok' as const : 'elle' as const) : s === 'kismi' ? 'kismi' as const : !hedef ? null : d.ai_status === 'hata' || yarida(d) ? 'hata' as const : d.ai_status === 'okundu' ? 'anlasilmadi' as const : 'okunuyor' as const;
+          // Motor tip onayı makineye değil motora verilir: üzerinde makine modeli hiç yazmaz, motor adı yazar
+          const motor = k === '2016/1628' && s === 'tam' && !readCovers(d, m);
+          const durum = motor ? 'motor' as const : s === 'tam' ? (readCovers(d, m) || d.doc_type === 'CE' ? 'ok' as const : 'elle' as const) : s === 'kismi' ? 'kismi' as const : !hedef ? null : d.ai_status === 'hata' || yarida(d) ? 'hata' as const : d.ai_status === 'okundu' ? 'anlasilmadi' as const : 'okunuyor' as const;
           // Kullanıcının bu modele bağladığı ama üzerinde bu model yazmayan rapor: yeterli sayılır, açıkça belirtilir; modeli yazan rapor varsa gösterilmez
-          if (durum) { l.push({ id: String(d.id), name: d.original_name, durum, sertifika: d.doc_type === 'CE' }); used.add(String(d.id)); }
+          if (durum) { l.push({ id: String(d.id), name: d.original_name, durum, sertifika: d.doc_type === 'CE', ...(motor ? { motor: motorAdi(d) } : {}) }); used.add(String(d.id)); }
         }
-        const tamam = l.some(x => x.durum === 'ok'), elle = l.some(x => x.durum === 'elle'), elde = kararlar.includes('belgem:' + k);
-        satirlar.push({ konu: k, ad: RAPOR_AD[k][0], ipucu: RAPOR_AD[k][1], docs: tamam ? l.filter(x => x.durum === 'ok') : l, opt: false, elde, eksik: !tamam && !elle && !elde && !l.some(x => x.durum === 'okunuyor') });
+        const tamam = l.some(x => x.durum === 'ok' || x.durum === 'motor'), elle = l.some(x => x.durum === 'elle'), elde = kararlar.includes('belgem:' + k);
+        satirlar.push({ konu: k, ad: RAPOR_AD[k][0], ipucu: RAPOR_AD[k][1], docs: tamam ? l.filter(x => x.durum === 'ok' || x.durum === 'motor') : l, opt: false, elde, eksik: !tamam && !elle && !elde && !l.some(x => x.durum === 'okunuyor') });
       }
     }
     if (satirlar.length) rows.push({ model: m, satirlar });
