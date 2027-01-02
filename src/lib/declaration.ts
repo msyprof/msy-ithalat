@@ -55,11 +55,14 @@ export function buildDraft(f: AnyRec, group: AnyRec[], products: AnyRec[], docs:
   const names = (d: AnyRec) => String(d.ai_data?.product_name ?? '').split(/[;,\n]+/).filter(x => x.trim()).length;
   const refs = [...approvedUb.filter(any), ...ubHere].sort((a, b) => names(a) - names(b) || (a.ai_data?.models_covered?.length ?? 0) - (b.ai_data?.models_covered?.length ?? 0));
   const ref = refs[0]?.ai_data ?? null;
-  const ceD = ce.map(d => d.ai_data), trD = tr.map(d => d.ai_data), onay = (c: AnyRec) => (c.directives ?? []).some((x: string) => dirKey(String(x)) === '2016/1628');
+  // “Same as holder / applicant” firma adı değildir: belge sahibinin adı ve adresi kullanılır
+  const ayni = (x: unknown) => /^\s*(the\s+)?same\s+(as|with)\b/i.test(String(x ?? ''));
+  const firma = (c: AnyRec): AnyRec => ayni(c.manufacturer) || ayni(c.manufacturer_address) ? { ...c, manufacturer: ayni(c.manufacturer) ? c.holder ?? c.applicant ?? null : c.manufacturer, manufacturer_address: ayni(c.manufacturer_address) ? null : c.manufacturer_address } : c;
+  const ceD = ce.map(d => firma(d.ai_data)), trD = tr.map(d => firma(d.ai_data)), onay = (c: AnyRec) => (c.directives ?? []).some((x: string) => dirKey(String(x)) === '2016/1628');
 
   // Üretici: belgedeki ad; aynı firmanın dosyadaki başka beyanı varsa tam unvan, adres ve imza yetkilisi oradan
   // Dosyada yoksa aynı fabrikanın önceki belgeleri, kaydettiğiniz taslaklar, sertifika ve faturadaki adres kullanılır (yalnızca unvan aynıysa)
-  const allUb = [...[...approvedUb, ...of('UB')].map(d => d.ai_data).filter(Boolean), ...bilinen];
+  const allUb = [...[...approvedUb, ...of('UB')].map(d => d.ai_data).filter(Boolean), ...bilinen].filter(u => !ayni(u.manufacturer));
   const sameCo = (a: unknown, b: unknown) => { const x = companyKey(a), y = companyKey(b); return !!x && x === y; };
   const sib0 = allUb.find(u => sameCo(u.manufacturer, f.supplier_name));
   const makerName = ref?.manufacturer || ceD.find(c => c.manufacturer)?.manufacturer || ceD.find(c => c.holder)?.holder || sib0?.manufacturer || trD.find(c => c.manufacturer)?.manufacturer || f.supplier_name || '';

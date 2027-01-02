@@ -44,8 +44,9 @@ export async function customsPack(f: AnyRec, items: AnyRec[], docs: AnyRec[], ap
   // Aynı tür ürünün bütün modelleri tek beyanda toplanır (ör. Cordless Drill: 7116, 7113, 7118)
   const groups = new Map<string, AnyRec[]>();
   for (const c of cov) { const it = items.find(i => String(i.model) === c.model)!; const p = products.find(x => String(x.model).toUpperCase() === c.model.toUpperCase()); const k = groupKey(it.description || p?.description, c.model, it.gtip ?? p?.gtip); groups.set(k, [...(groups.get(k) ?? []), it]); }
+  // Çöp kutusundaki declaration yalnızca firma bilgisi (unvan, adres, imza yetkilisi) için okunur; imzalı belge sayılmaz
   // Aynı tedarikçinin bütün dosyalarındaki imzalı declaration'lar, kayıtlı taslaklar ve faturalar: adres, imza yetkilisi, yer
-  const known = f.supplier_id ? await sql`select d.doc_type as t, d.ai_data as a from documents d join import_files x on x.id = d.file_id where x.supplier_id = ${f.supplier_id} and d.deleted_at is null and d.ai_data is not null and d.doc_type in ('UB', 'PI', 'CI') order by (d.doc_type = 'UB') desc, d.uploaded_at desc limit 80` : [];
+  const known = f.supplier_id ? await sql`select d.doc_type as t, d.ai_data as a from documents d join import_files x on x.id = d.file_id where x.supplier_id = ${f.supplier_id} and (d.deleted_at is null or d.doc_type = 'UB') and d.ai_data is not null and d.doc_type in ('UB', 'PI', 'CI') order by (d.deleted_at is null) desc, (d.doc_type = 'UB') desc, d.uploaded_at desc limit 80` : [];
   const savedD = f.supplier_id ? await sql`select g.fields as a from doc_drafts g join import_files x on x.id = g.file_id where x.supplier_id = ${f.supplier_id} order by g.updated_at desc limit 40` : [];
   const bilinen: AnyRec[] = [
     ...savedD.map(r => r.a).filter(a => a?.manufacturer).map(a => ({ manufacturer: a.manufacturer, manufacturer_address: a.address, signatory: a.signName ? a.signName + (a.signTitle ? ` (${a.signTitle})` : '') : null, brand: a.brand, place_of_issue: a.place, tech_file_person: a.techFile })),
