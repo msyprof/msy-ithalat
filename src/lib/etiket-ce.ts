@@ -37,5 +37,8 @@ export function labelVsCe(items: Rec[], docs: Rec[]): Lce[] {
   }
   return out;
 }
+const konusu = (d: Rec, k: string) => (d.ai_data.directives ?? []).some((x: string) => String(x).includes(k));
+/** Declaration’a yazılacak numara veya değer eski okumada yok: bir kez daha okunur (_ek: denendi). */
+const beyanEksik = (d: Rec) => !d.ai_data._ek && ((d.doc_type === 'CE' && !d.ai_data.cert_no) || (d.doc_type === 'TR' && ((konusu(d, '2016/1628') && !d.ai_data.approval_no) || (konusu(d, '2000/14') && !d.ai_data.lwa_guaranteed))));
 /** Bu karşılaştırmadan önce okunmuş, eksik alanlı belgeler. */
-export const eksikOkuma = (docs: Rec[]) => docs.filter(d => !d.deleted_at && d.ai_status === 'okundu' && d.ai_data && (d.doc_type === 'ET' ? !('labels' in d.ai_data) || !('manufacturer_name' in d.ai_data) : ['CE', 'TR'].includes(d.doc_type) && !('rated_voltage' in d.ai_data))).map(d => String(d.id));
+export const eksikOkuma = (docs: Rec[]) => docs.filter(d => !d.deleted_at && d.ai_status === 'okundu' && d.ai_data && (d.doc_type === 'ET' ? !('labels' in d.ai_data) || !('manufacturer_name' in d.ai_data) : ['CE', 'TR'].includes(d.doc_type) && (!('rated_voltage' in d.ai_data) || beyanEksik(d)))).map(d => String(d.id));

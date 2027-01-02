@@ -16,9 +16,9 @@ export default function DocDraftEditor({ no, today, draft, window: w, saved, imp
   const sf = saved?.fields ?? {};
   // Beyan imzalandığı gün tarihlenir: varsayılan bugün. Mal gemiye yüklendiyse yeni beyana yükleme öncesi tarih verilmez (geriye tarih atılmaz).
   const shipD = draft.dates.bl ?? draft.dates.etd;
-  const [v, setV] = useState(() => initialFields(draft, sf, today));
+  const [v, setV] = useState(() => initialFields(draft, sf, today, importer?.teknik ?? ''));
   const [date, setDate] = useState(shipD && today > shipD ? (saved?.date && saved.date >= today ? saved.date : '') : saved?.date ?? today);
-  const [imp, setImp] = useState({ unvan: 'MSY Professional', adres: '', tel: '', eposta: '', web: '', vergi: '', ...(importer ?? {}) });
+  const [imp, setImp] = useState({ unvan: 'MSY Professional', adres: '', tel: '', eposta: '', web: '', vergi: '', teknik: '', ...(importer ?? {}) });
   const set = (k: keyof typeof v) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setV({ ...v, [k]: e.target.value });
   const setI = (k: keyof typeof imp) => (e: React.ChangeEvent<HTMLInputElement>) => setImp({ ...imp, [k]: e.target.value });
   const rows = useMemo(() => checkDates(draft.dates, date || null, today), [draft.dates, date, today]);
@@ -56,7 +56,7 @@ export default function DocDraftEditor({ no, today, draft, window: w, saved, imp
         <div className="form-grid">{inp('manufacturer', 'Üretici unvanı', true)}{inp('address', 'Üretici adresi', true)}{inp('productName', 'Ürün adı (İngilizce)', true)}{inp('brand', 'Marka')}{inp('model', 'Modeller', true)}{inp('serial', 'Seri no aralığı / parti')}{inp('year', 'Üretim yılı')}</div>
         {draft.suggested && <div className="amsg w" style={{ marginTop: 8 }}>Dosyada bu model için sertifika veya onaylı beyan olmadığından yönetmelik ve standartlar GTİP araştırmasının önerisinden alındı. Tedarikçinin test raporlarıyla karşılaştırıp düzeltin.</div>}
         {!lines(v.directives).length && <div className="amsg e" style={{ marginTop: 8 }}>Yönetmelik listesi boş. Ürün kartında zorunlu direktifleri seçin, CE / test raporunu yükleyin ya da bu ürünün GTİP'ini “Gümrük ve GTİP” sayfasında sorgulayın.</div>}
-        <div className="form-grid" style={{ marginTop: 8 }}>{ta('directives', 'Direktif / yönetmelikler (her satıra bir)')}{ta('standards', 'Uyumlaştırılmış standartlar (her satıra bir, yılıyla)')}{ta('basis', 'Dayanak sertifika ve test raporları')}</div>
+        <div className="form-grid" style={{ marginTop: 8 }}>{ta('directives', 'Direktif / yönetmelikler (her satıra bir)')}{ta('standards', 'Uyumlaştırılmış standartlar (her satıra bir, yılıyla)')}{ta('basis', 'Dayanak sertifika ve test raporları')}{draft.noise && ta('noise', 'Gürültü değerleri (ürün üzerindeki LwA etiketiyle aynı olmalı)')}</div>
         <div className="form-grid" style={{ marginTop: 8 }}>{inp('docNo', 'Beyan no')}{inp('place', 'Düzenlendiği yer (şehir, ülke)')}{inp('signName', 'İmzalayan (üretici yetkilisi)')}{inp('signTitle', 'Görevi')}{draft.needsTechFile && inp('techFile', 'Teknik dosyayı hazırlamaya yetkili kişi (ad, adres)', true)}</div>
         {draft.needsTechFile && <p className="sml muted" style={{ marginBottom: 0 }}>2006/42 beyanında zorunludur. Kimi yazacağını üretici belirler; adını yazmadan önce o kişinin onayını alın.</p>}
       </div>
@@ -68,6 +68,7 @@ export default function DocDraftEditor({ no, today, draft, window: w, saved, imp
           <div><label htmlFor="im-t">Telefon</label><input id="im-t" className="fi" value={imp.tel} onChange={setI('tel')} /></div>
           <div><label htmlFor="im-e">E-posta</label><input id="im-e" className="fi" value={imp.eposta} onChange={setI('eposta')} /></div>
           <div><label htmlFor="im-w">Web</label><input id="im-w" className="fi" value={imp.web} onChange={setI('web')} /></div>
+          <div className="full"><label htmlFor="im-k">Teknik dosya yetkilisi (ad, adres)</label><input id="im-k" className="fi" value={imp.teknik} onChange={setI('teknik')} /></div>
         </div>
         <p className="sml muted" style={{ marginBottom: 0 }}>Bir kez kaydedince tüm dosyalarda kullanılır.</p>
       </div>
@@ -96,6 +97,7 @@ export default function DocDraftEditor({ no, today, draft, window: w, saved, imp
         <li>References to the relevant harmonised standards used / Uygulanan uyumlaştırılmış standartlar:<ul>{lines(v.standards).map((d, i) => <li key={i}>{d}</li>)}</ul></li>
         {draft.moduleA && <li>Conformity assessment under Regulation (EU) 2023/1230: internal production control (Module A).<br /><span className="tr">2023/1230/AB kapsamında uygunluk değerlendirmesi: iç üretim kontrolü (Modül A).</span></li>}
         {lines(v.basis).length > 0 && <li>Certificates and test reports / Sertifika ve test raporları:<ul>{lines(v.basis).map((d, i) => <li key={i}>{d}</li>)}</ul></li>}
+        {v.noise?.trim() && <li><b>Noise emission / Gürültü emisyonu (2000/14/EC):</b> {v.noise}</li>}
       </ol>
       <div className="doc-sign">
         <div>Signed for and on behalf of / Adına imzalayan: <b>{v.manufacturer || '…'}</b></div>

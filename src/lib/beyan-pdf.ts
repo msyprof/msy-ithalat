@@ -42,6 +42,7 @@ export async function declarationPdf(docs: PdfDoc[], title: string): Promise<Buf
     item([['References to the relevant harmonised standards used / Uygulanan uyumlaştırılmış standartlar:', R]], lines(v.standards).map(x => [[x, R]]));
     if (d.moduleA) item([['Conformity assessment under Regulation (EU) 2023/1230: internal production control (Module A). ', R], ['2023/1230/AB kapsamında uygunluk değerlendirmesi: iç üretim kontrolü (Modül A).', I, true]]);
     if (lines(v.basis).length) item([['Certificates and test reports / Sertifika ve test raporları:', R]], lines(v.basis).map(x => [[x, R]]));
+    if (v.noise?.trim()) item([['Noise emission / Gürültü emisyonu (2000/14/EC): ', B], [v.noise, R]]);
     need(128); y -= 6; page.drawLine({ start: { x: M, y }, end: { x: W - M, y }, thickness: .6, color: G }); y -= 4;
     para([['Signed for and on behalf of / Adına imzalayan: ', R], [blank(v.manufacturer), B]], M);
     para([['Place and date of issue / Yer ve tarih: ', R], [blank(v.place, 26), B], [',  ______ / ______ / __________', B]], M, 9.6, 0);

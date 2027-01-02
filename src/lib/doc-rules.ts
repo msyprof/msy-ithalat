@@ -112,6 +112,8 @@ export const cleanStd = (s: string) => s.replace(/\s+/g, ' ').replace(/\s*:\s*/g
 export function foreignStd(s: string, type: ProductType | null) {
   if (!type) return false; const f = stdFam(s);
   if (type.kind !== 'machine') return /62841|60745|12100|60204/.test(f);
+  if (/11681/.test(f)) return type.key !== 'chainsaw';   // EN ISO 11681: yalnız zincirli testere
+  if (/11806/.test(f)) return type.key !== 'brushcutter';   // EN ISO 11806: yalnız tırpan / misinalı kesici
   const p = f.match(/(?:62841|60745)-([234]-\d+)/)?.[1];
   return !!p && !!type.parts && !type.parts.includes(p);
 }

@@ -20,7 +20,7 @@ export async function hazirla(no: string, keys: string[] | null) {
   const sel = P.drafts.filter(x => !x.optional && (keys ? keys.includes(x.draft.key) : x.unsigned.length > 0));
   const gruplar: Grup[] = sel.map(({ draft }) => {
     const sf = rows.find(r => r.model === draft.key && r.fields?.v === '2')?.fields ?? {};
-    return { key: draft.key, models: draft.models, name: draft.productName, fields: initialFields(draft, sf, today), importer: ithalatciDoldur(imp?.value as Importer, P.importerHint), moduleA: draft.moduleA, needsTechFile: draft.needsTechFile };
+    return { key: draft.key, models: draft.models, name: draft.productName, fields: initialFields(draft, sf, today, String((imp?.value as Importer)?.teknik ?? '')), importer: ithalatciDoldur(imp?.value as Importer, P.importerHint), moduleA: draft.moduleA, needsTechFile: draft.needsTechFile };
   });
   return { fileId: d.f.id as string, gruplar, bos: gruplar.filter(g => !lines(g.fields.directives).length).map(g => g.name), gec: sel.some(x => gecKaldi(x.draft, bugunCin())), hi: sel[0] ? dateWindow(sel[0].draft.dates).hi : null };
 }

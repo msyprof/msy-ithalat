@@ -25,7 +25,10 @@ const DIR_NAMES: Record<string, [string, string]> = {
   '2009/48': ['Toy Safety Directive 2009/48/EC', 'Oyuncak Güvenliği Yönetmeliği (2009/48/AT)'],
   '2016/425': ['Personal Protective Equipment Regulation (EU) 2016/425', 'Kişisel Koruyucu Donanım Yönetmeliği ((AB) 2016/425)'],
 };
-export const dirName = (d: string): [string, string] => DIR_NAMES[dirKey(d)] ?? [`Regulation ${d}`, regOf(d)?.name || d];
+/** Alt düzenleme ve değişiklikler beyana ayrı yazılmaz; ana mevzuatın parçasıdır. */
+const ANA: Record<string, string> = { ...Object.fromEntries(['2017/654', '2017/655', '2017/656', '2018/987', '2018/988', '2018/989', '2020/1040', '2021/1068', '2021/1398', '2022/992'].map(k => [k, '(EU) 2016/1628'])), '2005/88': '2000/14/EC', '2024/1208': '2000/14/EC', '2015/863': '2011/65/EU' };
+export const anaMevzuat = (d: string) => ANA[dirKey(d)] ?? d;
+export const dirName = (d: string): [string, string] => DIR_NAMES[dirKey(d)] ?? [/regulation|directive/i.test(d) ? d : `Regulation ${d}`, regOf(d)?.name || d];
 
 export type DateRow = { label: string; status: 'ok' | 'warn' | 'bad'; note: string };
 export type DocDates = { pi: string | null; ci: string | null; pl: string | null; bl: string | null; etd: string | null; eta: string | null; certs: { name: string; issue: string | null; expiry: string | null }[] };
@@ -48,7 +51,7 @@ export function buildDraft(f: AnyRec, group: AnyRec[], products: AnyRec[], docs:
   const names = (d: AnyRec) => String(d.ai_data?.product_name ?? '').split(/[;,\n]+/).filter(x => x.trim()).length;
   const refs = [...approvedUb.filter(any), ...ubHere].sort((a, b) => names(a) - names(b) || (a.ai_data?.models_covered?.length ?? 0) - (b.ai_data?.models_covered?.length ?? 0));
   const ref = refs[0]?.ai_data ?? null;
-  const ceD = ce.map(d => d.ai_data), trD = tr.map(d => d.ai_data);
+  const ceD = ce.map(d => d.ai_data), trD = tr.map(d => d.ai_data), onay = (c: AnyRec) => (c.directives ?? []).some((x: string) => dirKey(String(x)) === '2016/1628');
 
   // Üretici: belgedeki ad; aynı firmanın dosyadaki başka beyanı varsa tam unvan, adres ve imza yetkilisi oradan
   // Dosyada yoksa aynı fabrikanın önceki belgeleri, kaydettiğiniz taslaklar, sertifika ve faturadaki adres kullanılır (yalnızca unvan aynıysa)
@@ -59,7 +62,9 @@ export function buildDraft(f: AnyRec, group: AnyRec[], products: AnyRec[], docs:
   const sib = allUb.filter(u => sameCo(u.manufacturer, makerName));
   const manufacturer = sib.map(u => String(u.manufacturer)).sort((a, b) => b.length - a.length)[0] ?? makerName;
   const address = ref?.manufacturer_address || sib.find(u => u.manufacturer_address)?.manufacturer_address || '';
-  const adr = address || ceD.concat(trD).find(c => c.manufacturer_address && sameCo(c.manufacturer, makerName))?.manufacturer_address || '';
+  const yeniAdr = [...ceD, ...trD].filter(c => c.manufacturer_address && sameCo(c.manufacturer ?? c.holder, makerName) && !onay(c)).sort((a, b) => String(b.issue_date ?? '').localeCompare(String(a.issue_date ?? '')))[0]?.manufacturer_address;
+  const adr = (type?.petrol ? yeniAdr : '') || address || ceD.concat(trD).find(c => c.manufacturer_address && sameCo(c.manufacturer, makerName))?.manufacturer_address || '';
+  // Rapor ve sertifikadaki güncel adres etiketteki adresle aynıdır; eski declaration’da kısaltılmış olabilir. Motor tip onayı başka (eski) adres gösterebilir, kullanılmaz
   const city = String(adr).match(/([A-Z][a-z]+)\s+City\b/i)?.[1] ?? String(adr).match(/,\s*([A-Z]{3,})\s*,\s*[A-Z]+(?:\s+Province)?\s*,?\s*(?:P\.?\s*R\.?\s*)?China/i)?.[1], cn = /china|p\.?\s*r\.?\s*c/i.test(String(adr));
   const place = ref?.place_of_issue || sib.find(u => u.place_of_issue)?.place_of_issue || (city ? city[0].toUpperCase() + city.slice(1).toLowerCase() + (cn ? ', China' : '') : '');
   const techFile = ref?.tech_file_person || sib.find(u => u.tech_file_person)?.tech_file_person || '';
@@ -68,7 +73,7 @@ export function buildDraft(f: AnyRec, group: AnyRec[], products: AnyRec[], docs:
   // Mevzuat: ürün türünün zorunluları + ürün kartında seçilenler ve belgelerdekiler; bu ürüne ait olmayanlar çıkarılır
   const delivered = !!f.is_historic || Number(f.status) >= 6;
   const need = requiredDirs(type, today, iso(f.eta), delivered), ex = excludedDirs(type);
-  const fromDocs = [...prodDirs, ...refs.flatMap(r => r.ai_data?.directives ?? []), ...ceD.flatMap(c => c.directives ?? []), ...trD.flatMap(c => c.directives ?? [])].map(String).filter(d => { const k = konuOf(d); return !k || need.some(n => dirKey(n) === dirKey(d)) || !need.some(n => konuOf(n) === k); });
+  const fromDocs = [...prodDirs, ...refs.flatMap(r => r.ai_data?.directives ?? []), ...ceD.flatMap(c => c.directives ?? []), ...trD.flatMap(c => c.directives ?? [])].map(x => anaMevzuat(String(x))).filter(d => { const k = konuOf(d); return !k || need.some(n => dirKey(n) === dirKey(d)) || !need.some(n => konuOf(n) === k); });
   let dirs = uniq([...need, ...fromDocs], dirKey).filter(d => !ex.includes(dirKey(d)));
   const droppedDirs = uniq(fromDocs, dirKey).filter(d => ex.includes(dirKey(d)));
   // Standartlar önce bu ürüne özel belgelerden; toplu beyandan yalnızca özel belgelerde hiç karşılığı olmayan konular (ör. makine güvenliği) tamamlanır
@@ -117,8 +122,12 @@ export function buildDraft(f: AnyRec, group: AnyRec[], products: AnyRec[], docs:
 
   const basis = [
     ...ce.map(d => ({ kind: 'Sertifika', no: d.ai_data.cert_no ?? '', issuer: d.ai_data.issuer ?? '', date: iso(d.ai_data.issue_date), expiry: iso(d.ai_data.expiry_date) })),
-    ...tr.map(d => ({ kind: `Test raporu${d.ai_data.cert_kind && d.ai_data.cert_kind !== 'Other' ? ' (' + d.ai_data.cert_kind + ')' : ''}`, no: d.ai_data.report_no ?? '', issuer: d.ai_data.issuer_lab ?? '', date: iso(d.ai_data.issue_date), expiry: null as string | null })),
+    ...tr.map(d => d.ai_data.approval_no ? { kind: 'AB tip onayı (2016/1628)', no: d.ai_data.approval_no, issuer: d.ai_data.approval_authority ?? '', date: iso(d.ai_data.issue_date), expiry: null as string | null } : ({ kind: `Test raporu${(d.ai_data.directives ?? []).some((x: string) => dirKey(String(x)) === '2000/14') ? ' (Noise)' : d.ai_data.cert_kind && d.ai_data.cert_kind !== 'Other' ? ' (' + d.ai_data.cert_kind + ')' : ''}`, no: d.ai_data.report_no ?? '', issuer: d.ai_data.issuer_lab ?? '', date: iso(d.ai_data.issue_date), expiry: null as string | null })),
   ];
+  // Gürültü: 2000/14 beyanda ölçülen ve garanti edilen ses gücünü ister. Değer bu konudaki en yeni rapordan gelir
+  const ses = trD.filter(c => (c.directives ?? []).some((x: string) => dirKey(String(x)) === '2000/14') && (c.lwa_measured || c.lwa_guaranteed)).sort((a, b) => String(b.issue_date ?? '').localeCompare(String(a.issue_date ?? '')))[0] ?? null;
+  const db = (x: unknown) => String(x ?? '').match(/\d+(?:[.,]\d+)?/)?.[0].replace(',', '.') ?? '........';
+  const noise = type?.noise && need.some(d => dirKey(d) === '2000/14') ? `Measured sound power level LwA: ${db(ses?.lwa_measured)} dB(A); guaranteed sound power level LwA: ${db(ses?.lwa_guaranteed)} dB(A); conformity assessment procedure: ${['brushcutter', 'chainsaw', 'hedge'].includes(type.key) ? 'Annex V (internal control of production)' : '........................'}` : '';
   const ci = latest('CI'), pl = latest('PL'), bl = latest('BL'), pi = latest('PI');
   const dates: DocDates = { pi: iso(pi?.date) ?? iso(f.pi_date), ci: iso(ci?.date), pl: iso(pl?.date), bl: iso(bl?.shipped_on_board_date) ?? iso(bl?.date), etd: iso(f.etd), eta: iso(f.eta),
     certs: basis.map(b => ({ name: `${b.kind} ${b.no}`.trim(), issue: b.date, expiry: b.expiry })) };
@@ -129,7 +138,7 @@ export function buildDraft(f: AnyRec, group: AnyRec[], products: AnyRec[], docs:
     key: models.join('+').slice(0, 100), models, model: models.join(', '), typeKey: type?.key ?? null, kind: type?.kind ?? null,
     brand: String(products.find(p => p.brand)?.brand ?? ref?.brand ?? ceD.find(c => c.brand)?.brand ?? sib.find(u => u.brand)?.brand ?? ''),
     productName: name, manufacturer: String(manufacturer), address: String(adr), place: String(place), techFile: String(techFile),
-    directives: dirs, lines: dirLines(yazilan), standards, droppedDirs, droppedStds, partStd, basis, suggested, evidence, signedDocs, needsTechFile: dirs.some(d => dirKey(d) === '2006/42'),
+    directives: dirs, lines: dirLines(yazilan), standards, droppedDirs, droppedStds, partStd, basis, suggested, evidence, signedDocs, noise, needsTechFile: dirs.some(d => dirKey(d) === '2006/42'),
     moduleA: type?.kind === 'machine' && type.key !== 'chainsaw' && yazilan.some(d => dirKey(d) === '2023/1230'), notified: type?.key === 'chainsaw',
     signName: sm ? sm[1].trim() : sign, signTitle: sm ? sm[2].split(/\s*[,;]\s*/).filter(x => x && !sameCo(x, manufacturer) && !companyKey(manufacturer).startsWith(companyKey(x) || '#') && !/^(co|ltd|inc)\.?/i.test(x)).map(x => x.trim()).join(', ') : '', dates,
   };

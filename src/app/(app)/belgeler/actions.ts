@@ -102,7 +102,7 @@ export async function okumaTamamla(id: string): Promise<{ ok?: number; error?: s
     const { data } = await withAi({ ref: `${d.doc_type} okuma tamamlama`, file_id: d.file_id, user_id: c.me.id }, () => extract(d.doc_type, buf, d.mime));
     type L = Record<string, unknown>; const yeni = (Array.isArray(data.labels) ? data.labels : []) as L[], eski = d.ai_data.labels as L[] | undefined;
     const ek: L = d.doc_type === 'ET' ? { manufacturer_name: data.manufacturer_name ?? null, labels: eski ? eski.map(l => { const y = yeni.find(q => sameModel(q?.model, l?.model)); return { ...l, manufacturer_name: y?.manufacturer_name ?? null, brand: l?.brand ?? y?.brand ?? null }; }) : yeni }
-      : { rated_voltage: data.rated_voltage ?? null, ...(d.ai_data.brand ? {} : { brand: data.brand ?? null }) };
+      : { ...Object.fromEntries(['rated_voltage', 'brand', ...(d.doc_type === 'CE' ? ['cert_no', 'issuer'] : ['approval_no', 'approval_authority', 'lwa_measured', 'lwa_guaranteed'])].filter(k => d.ai_data[k] == null).map(k => [k, data[k] ?? null])), _ek: true };
     await sql`update documents set ai_data = ai_data || ${sql.json(ek as never)} where id = ${d.id}`;
     await c.log('okuma_tamamlandi', { belge: d.id, ad: d.original_name });
     revalidatePath('/dosyalar/[no]', 'page'); return { ok: 1 };

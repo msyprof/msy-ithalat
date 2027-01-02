@@ -7,12 +7,13 @@ const LABELS: Record<string, string> = { doc_no: 'Belge no', bl_no: 'B/L no', da
   port_of_loading: 'Yükleme limanı', port_of_discharge: 'Varış limanı', container_no: 'Konteyner no', seal_no: 'Mühür no', vessel: 'Gemi', voyage: 'Sefer', total_qty: 'Toplam adet', total_amount: 'Toplam tutar', packages: 'Koli', gross_weight_kg: 'Brüt kg', net_weight_kg: 'Net kg', cbm: 'Hacim (m³)',
   payment_date: 'Ödeme tarihi', amount: 'Tutar', sender: 'Gönderen', beneficiary: 'Alıcı', beneficiary_bank: 'Alıcı banka', reference: 'Referans', invoice_ref: 'Fatura ref.',
   cert_kind: 'Belge türü', manufacturer: 'Üretici', manufacturer_address: 'Üretici adresi', product_name: 'Ürün', report_no: 'Rapor no', issuer_lab: 'Laboratuvar', applicant: 'Başvuran', issue_date: 'Tarih', result: 'Sonuç', signatory: 'İmzalayan',
+  cert_no: 'Sertifika no', issuer: 'Belgeyi veren', holder: 'Belge sahibi', expiry_date: 'Geçerlilik sonu', rated_voltage: 'Voltaj', approval_no: 'AB tip onay no (motor)', approval_authority: 'Onayı veren kurum', lwa_measured: 'Ölçülen ses gücü LwA (dB)', lwa_guaranteed: 'Garanti ses gücü LwA (dB)',
   label_type: 'Etiket türü', brand: 'Marka', model: 'Model', voltage: 'Voltaj', power_or_speed: 'Güç/devir', made_in: 'Menşe', qty_in_carton: 'Koli içi adet', carton_no: 'Koli no', description_of_goods: 'Mal tanımı', freight_terms: 'Navlun' };
 type V = string | number | boolean | null | string[] | Record<string, unknown>[];
 
 export default function ExtractEditor({ id, data }: { id: string; data: Record<string, V> }) {
   const [d, setD] = useState<Record<string, V>>(data);
-  const scalars = Object.keys(d).filter(k => !['items', 'confidence', 'notes', '_duzeltildi'].includes(k) && !Array.isArray(d[k]) && (typeof d[k] !== 'object' || d[k] === null));
+  const scalars = Object.keys(d).filter(k => !['items', 'confidence', 'notes', '_duzeltildi'].includes(k) && !k.startsWith('_') && !Array.isArray(d[k]) && (typeof d[k] !== 'object' || d[k] === null));
   const lists = Object.keys(d).filter(k => Array.isArray(d[k]) && k !== 'items' && k !== 'labels');
   const items = Array.isArray(d.items) ? d.items as Record<string, unknown>[] : null;
   const setItem = (i: number, k: string, v: string) => setD({ ...d, items: items!.map((x, j) => j === i ? { ...x, [k]: ['qty', 'unit_price', 'amount', 'cartons', 'gross_weight_kg'].includes(k) ? (v === '' ? null : Number(v.replace(',', '.'))) : v } : x) });
