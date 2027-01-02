@@ -19,9 +19,10 @@ export function otoAlanlar(draft: Draft, today: string): Oto {
 export function initialFields(draft: Draft, kayit: Record<string, unknown>, today: string, teknik = ''): Fields {
   const sf = kayit as Record<string, string>, oto = otoAlanlar(draft, today), eski = (kayit.oto ?? null) as Record<string, string> | null;
   const a = Object.fromEntries(OTO.map(k => [k, eski && sf[k] != null && sf[k] !== eski[k] ? sf[k] : oto[k]])) as Oto;
+  const unvan = tek(sf.signTitle || draft.signTitle), ad = tek(sf.signName || draft.signName);
   return {
     ...a, manufacturer: sf.manufacturer ?? draft.manufacturer, address: sf.address || draft.address, brand: sf.brand || draft.brand, serial: sf.serial ?? '',
-    place: sf.place || draft.place, signName: sf.signName || draft.signName, signTitle: tek(sf.signTitle || draft.signTitle), techFile: sf.techFile || draft.techFile || teknik, v: '2',
+    place: sf.place || draft.place, signName: unvan && ad.endsWith(', ' + unvan) ? ad.slice(0, -unvan.length - 2) : ad, signTitle: unvan, techFile: sf.techFile || draft.techFile || teknik, v: '2',
   };
 }
 export const lines = (s: string) => s.split('\n').map(x => x.trim()).filter(Boolean);

@@ -19,7 +19,10 @@ function modelRow(doc: string, written: string[], models: string[], assigned: st
 export function checkCertificate(cert: AnyRec, models: string[], supplierName: string, todayIso: string, opts: { skipModels?: boolean; doc?: string; skipDirs?: boolean; assigned?: string[]; until?: string | null; closed?: boolean; items?: AnyRec[]; ship?: string | null; elimde?: string[] } = {}): CItem[] {
   const out: CItem[] = []; const doc = opts.doc ?? cert.cert_kind ?? 'Sertifika';
   // Her belge yalnızca kendi kalemini kapsar; başka kalemlerin bu belgede geçmemesi sorun değildir. Belgesi olmayan kalemler ayrıca listelenir.
-  if (!opts.skipModels) out.push(modelRow(doc, cert.models_covered ?? [], models, opts.assigned ?? []));
+  // Motor tip onayı (2016/1628) motora verilir: makine modeli yazmaz. Dosyada benzinli ürün varsa sorun değildir
+  const motorlar = (cert.models_covered ?? []).map(String).filter(Boolean), benzinli = (opts.items ?? []).filter(i => productType(i.description, i.gtip)?.petrol).map(i => String(i.model));
+  const motorBelgesi = (cert.directives ?? []).some((x: string) => dirKey(String(x)) === '2016/1628') && benzinli.length > 0 && !models.some(m => coversModel(motorlar, m));
+  if (!opts.skipModels) out.push(motorBelgesi ? { doc: 'Motor emisyon belgesi', label: 'Model', status: 'ok', note: `Bu belge motora verilir, makine modeli yazmaz. Belgedeki motor: ${motorlar.join(', ') || 'okunamadı'}. ${[...new Set(benzinli)].join(', ')} üzerindeki motorun adı bunlardan biri olmalı.` } : modelRow(doc, cert.models_covered ?? [], models, opts.assigned ?? []));
   if (/^\s*same\s+as/i.test(String(cert.manufacturer ?? ''))) cert = { ...cert, manufacturer: cert.holder ?? cert.applicant ?? null };   // “Same as holder”: üretici, belge sahibidir
   if (cert.manufacturer) {
     const a = words(cert.manufacturer), b = words(supplierName);
@@ -48,8 +51,8 @@ export function checkCertificate(cert: AnyRec, models: string[], supplierName: s
     if (need.length)
     out.push({ doc, label: 'Direktifler', status: lack.length ? 'warn' : 'ok', note: lack.length ? `Beyanda yazmayan mevzuat: ${lack.join(', ')}. Üreticiden düzeltilmiş beyan isteyin.` : 'Bu ürün türü için gereken mevzuat beyanda var.' });
   }
-  if (cert.cert_kind === 'EMC' && !/55014/.test(st)) out.push({ doc, label: 'EMC standardı', status: 'warn', note: 'Elektrikli el aletleri için genellikle EN IEC 55014-1/-2 beklenir.' });
-  if ((cert.cert_kind === 'MD' || cert.cert_kind === 'LVD') && !/62841|60745|60335/.test(st)) out.push({ doc, label: 'Güvenlik standardı', status: 'warn', note: 'El aletleri için EN 62841 serisi, şarj cihazları için EN 60335 beklenir.' });
+  if (cert.cert_kind === 'EMC' && !/55014|14982/.test(st)) out.push({ doc, label: 'EMC standardı', status: 'warn', note: 'Elektrikli el aletleri için genellikle EN IEC 55014-1/-2 beklenir.' });
+  if ((cert.cert_kind === 'MD' || cert.cert_kind === 'LVD') && !/62841|60745|60335|11806|11681/.test(st)) out.push({ doc, label: 'Güvenlik standardı', status: 'warn', note: 'El aletleri için EN 62841 serisi, şarj cihazları için EN 60335 beklenir.' });
   if (cert.cert_kind === 'RoHS' && !/63000|62321/.test(st)) out.push({ doc, label: 'RoHS standardı', status: 'warn', note: 'RoHS için genellikle EN IEC 63000 beklenir.' });
   return out;
 }

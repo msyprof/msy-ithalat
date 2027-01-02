@@ -47,7 +47,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
       <div className="no-print"><EtiketEsle ids={eksikOkuma(d.docs.filter(x => x.doc_type !== 'ET'))} /></div>
       <ImzaPanel no={no} gec={gecKaldi(cur.draft, todayIst())} linkler={linkler} gruplar={P.drafts.filter(x => !x.optional).map(x => ({ key: x.draft.key, name: x.draft.productName, models: x.model, imzali: !x.unsigned.length, bos: !x.draft.lines.length, liste: x.draft.models,
         belgeler: d.docs.filter(y => (y.doc_type === 'UB' && y.source !== 'imza_linki' && x.draft.signedDocs.some(z => z.id === y.id)) || (y.doc_type === 'EK' && y.source === 'taslak' && (y.item_models ?? []).some((m: string) => x.draft.models.includes(m)))).map(y => ({ id: y.id as string, name: y.original_name as string, taslak: y.source === 'taslak', imzasiz: imzaBelirsiz(y) })) }))} />
-      <DocDraftEditor key={cur.draft.key} no={no} today={todayIst()} draft={cur.draft} window={cur.window} imzali={!cur.unsigned.length} saved={saved}
+      <DocDraftEditor key={cur.draft.key + '|' + cur.draft.basis.map(b => b.no).join() + cur.draft.noise + cur.draft.standards.join()} no={no} today={todayIst()} draft={cur.draft} window={cur.window} imzali={!cur.unsigned.length} saved={saved}
         importer={ithalatciDoldur(imp?.value as Record<string, string>, P.importerHint)} />
     </>}
   </>);

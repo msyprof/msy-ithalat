@@ -69,7 +69,7 @@ export function buildDraft(f: AnyRec, group: AnyRec[], products: AnyRec[], docs:
   const yeniAdr = [...ceD, ...trD].filter(c => c.manufacturer_address && sameCo(c.manufacturer ?? c.holder, makerName) && !onay(c)).sort((a, b) => String(b.issue_date ?? '').localeCompare(String(a.issue_date ?? '')))[0]?.manufacturer_address;
   const adr = (type?.petrol ? yeniAdr : '') || address || ceD.concat(trD).find(c => c.manufacturer_address && sameCo(c.manufacturer, makerName))?.manufacturer_address || '';
   // Rapor ve sertifikadaki güncel adres etiketteki adresle aynıdır; eski declaration’da kısaltılmış olabilir. Motor tip onayı başka (eski) adres gösterebilir, kullanılmaz
-  const city = String(adr).match(/([A-Z][a-z]+)\s+City\b/i)?.[1] ?? String(adr).match(/,\s*([A-Z]{3,})\s*,\s*[A-Z]+(?:\s+Province)?\s*,?\s*(?:P\.?\s*R\.?\s*)?China/i)?.[1], cn = /china|p\.?\s*r\.?\s*c/i.test(String(adr));
+  const sehir = String(address || adr), city = sehir.match(/([A-Z][a-z]+)\s+City\b/i)?.[1] ?? sehir.match(/,\s*([A-Z]{3,})\s*,\s*[A-Z]+(?:\s+Province)?\s*,?\s*(?:P\.?\s*R\.?\s*)?China/i)?.[1], cn = /china|p\.?\s*r\.?\s*c/i.test(String(adr));
   const place = ref?.place_of_issue || sib.find(u => u.place_of_issue)?.place_of_issue || (city ? city[0].toUpperCase() + city.slice(1).toLowerCase() + (cn ? ', China' : '') : '');
   const techFile = ref?.tech_file_person || sib.find(u => u.tech_file_person)?.tech_file_person || '';
   const sg0 = String(ref?.signatory || sib.find(u => u.signatory)?.signatory || ''), sign = sib.map(u => String(u.signatory ?? '')).filter(x => sg0 && companyKey(x).startsWith(companyKey(sg0))).sort((a, b) => b.length - a.length)[0] ?? sg0, sm = sign.replace(/[()]+/g, ', ').replace(/[\s,]+$/, '').match(/^(.*?)\s*(?:,|–|\s-\s)\s*(.+)$/);
