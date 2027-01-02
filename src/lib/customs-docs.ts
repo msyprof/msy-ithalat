@@ -56,7 +56,7 @@ export async function customsPack(f: AnyRec, items: AnyRec[], docs: AnyRec[], ap
     const ps = g.map(i => products.find(x => String(x.model).toUpperCase() === String(i.model).toUpperCase())).filter(Boolean) as AnyRec[];
     const pd = [...new Set(g.flatMap(i => prodDirs[normModel(i.model)] ?? []).concat(ps.flatMap(p => p.required_directives ?? [])))];
     const ai = g.map(i => obl[String(i.gtip ?? '').replace(/\D/g, '')]).find(Boolean) ?? ps.map(p => obl[String(p.gtip ?? '').replace(/\D/g, '')]).find(Boolean) ?? null;
-    const dr = buildDraft(f, g, ps, live, approvedUb, pd, ai, today, bilinen, kararlar);
+    const dr = buildDraft(f, g, ps, live, approvedUb, pd, ai, today, bilinen, kararlar, items.map(i => String(i.model)).filter(m => !g.some(i => String(i.model) === m)));
     const optional = cov.filter(c => dr.models.includes(c.model)).every(c => c.opt);
     const unsigned = cov.filter(c => dr.models.includes(c.model) && !c.doc && !c.opt).map(c => c.model);
     return { model: dr.model, unsigned, optional, draft: dr, window: dateWindow(dr.dates) };

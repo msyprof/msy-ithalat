@@ -26,7 +26,7 @@ const DIR_NAMES: Record<string, [string, string]> = {
   '2016/425': ['Personal Protective Equipment Regulation (EU) 2016/425', 'Kişisel Koruyucu Donanım Yönetmeliği ((AB) 2016/425)'],
 };
 /** Alt düzenleme ve değişiklikler beyana ayrı yazılmaz; ana mevzuatın parçasıdır. */
-const ANA: Record<string, string> = { ...Object.fromEntries(['2017/654', '2017/655', '2017/656', '2018/987', '2018/988', '2018/989', '2020/1040', '2021/1068', '2021/1398', '2022/992'].map(k => [k, '(EU) 2016/1628'])), '2005/88': '2000/14/EC', '2024/1208': '2000/14/EC', '2015/863': '2011/65/EU' };
+const ANA: Record<string, string> = { ...Object.fromEntries(['2017/654', '2017/655', '2017/656', '2018/987', '2018/988', '2018/989', '2020/1040', '2021/1068', '2021/1398', '2022/992'].map(k => [k, '(EU) 2016/1628'])), '2005/88': '2000/14/EC', '2024/1208': '2000/14/EC', '2015/863': '2011/65/EU', '2017/2102': '2011/65/EU' };
 export const anaMevzuat = (d: string) => ANA[dirKey(d)] ?? d;
 export const dirName = (d: string): [string, string] => DIR_NAMES[dirKey(d)] ?? [/regulation|directive/i.test(d) ? d : `Regulation ${d}`, regOf(d)?.name || d];
 
@@ -39,14 +39,18 @@ export type Evidence = { dir: string; name: string; status: 'ok' | 'kismi' | 'yo
 export type SignedCheck = { id: string; name: string; models: string[]; issue: string | null; notes: string[]; infos: string[]; ciddi: boolean; yedek: boolean; kabul: boolean };
 
 /** Bir ürün grubu (aynı tür ürünün bütün modelleri) için beyan taslağının verileri. */
-export function buildDraft(f: AnyRec, group: AnyRec[], products: AnyRec[], docs: AnyRec[], approvedUb: AnyRec[], prodDirs: string[], ai: { regulations?: string[]; standards?: { code: string }[] } | null, today: string, bilinen: AnyRec[] = [], kararlar: string[] = []) {
+export function buildDraft(f: AnyRec, group: AnyRec[], products: AnyRec[], docs: AnyRec[], approvedUb: AnyRec[], prodDirs: string[], ai: { regulations?: string[]; standards?: { code: string }[] } | null, today: string, bilinen: AnyRec[] = [], kararlar: string[] = [], digerModeller: string[] = []) {
   const elimde = (k: string) => kararlar.includes('belgem:' + dirKey(k));   // kullanıcı “bu belge bende var” demiş
   const models = group.map(i => String(i.model)), descs = [...new Set(group.map(i => String(i.description ?? '').trim()).filter(Boolean))];
   const any = (d: AnyRec) => models.some(m => covers(d.ai_data?.models_covered, m) || (d.item_models ?? []).some((x: string) => covers([x], m)));
   const of = (t: string) => docs.filter(d => d.doc_type === t && d.ai_data);
   const latest = (t: string) => of(t).sort((a, b) => String(b.uploaded_at).localeCompare(String(a.uploaded_at)))[0]?.ai_data ?? null;
   const type = productType(descs[0], group[0]?.gtip) ?? productType(products[0]?.description, products[0]?.gtip);
-  const ce = of('CE').filter(any), tr = of('TR').filter(any), ubHere = of('UB').filter(any);
+  const ceT = of('CE').filter(any), trT = of('TR').filter(any), ubHere = of('UB').filter(any);
+  // Yanlış satıra yüklenmiş rapor (ör. somun sıkmanın raporu matkaba): üzerinde yalnızca başka kalemin modeli yazıyorsa ve aynı konunun bu ürüne ait raporu varsa beyana dayanak yazılmaz
+  const okur = (d: AnyRec) => models.some(m => covers(d.ai_data?.models_covered, m)), KONU = ['2006/42', '2014/30', '2011/65', '2000/14'];
+  const buna = (d: AnyRec) => okur(d) || !digerModeller.some(m => covers(d.ai_data?.models_covered, m)) || !KONU.some(k => supports(d.ai_data, k) && [...ceT, ...trT].some(o => okur(o) && supports(o.ai_data, k)));
+  const ce = ceT.filter(buna), tr = trT.filter(buna);
   // En çok bu ürüne özel beyan önce: toplu beyan (çok ürünlü) en sona
   const names = (d: AnyRec) => String(d.ai_data?.product_name ?? '').split(/[;,\n]+/).filter(x => x.trim()).length;
   const refs = [...approvedUb.filter(any), ...ubHere].sort((a, b) => names(a) - names(b) || (a.ai_data?.models_covered?.length ?? 0) - (b.ai_data?.models_covered?.length ?? 0));
@@ -80,10 +84,12 @@ export function buildDraft(f: AnyRec, group: AnyRec[], products: AnyRec[], docs:
   const stdOf = (l: AnyRec[]) => l.flatMap(x => x.standards ?? []).map((x: unknown) => cleanStd(String(x)));
   const ownStd = stdOf([...refs.filter(r => names(r) <= 1).map(r => r.ai_data), ...ceD, ...trD]).filter(x => !foreignStd(x, type));
   const topic = (x: string) => ['2006/42', '2014/30', '2011/65', '2023/1542'].find(k => supports({ standards: [x] }, k)) ?? stdFam(x), done = new Set(ownStd.map(topic));
-  const srcStd = uniq([...ownStd, ...stdOf([...ceD, ...trD]), ...stdOf(refs.map(r => r.ai_data)).filter(x => foreignStd(x, type) || !done.has(topic(x)))], stdFam);
+  const srcStd = uniq([...ownStd, ...stdOf([...ceD, ...trD]), ...stdOf(refs.map(r => r.ai_data)).filter(x => foreignStd(x, type) || !done.has(topic(x)))].sort((a, b) => Number(partial(a)) - Number(partial(b))), stdFam);
   const mains = (x: string) => !!type?.cordless && /61000-3-/.test(stdFam(x));   // şebeke akımı standardı akülü alete yazılmaz
-  const degil = (x: string) => /^(EK\s?\d|AfPS)/i.test(x);   // Alman GS işareti kararları: AB uyumlaştırılmış standardı değildir
-  let standards = srcStd.filter(x => !foreignStd(x, type) && !mains(x) && !degil(x)); const droppedStds = srcStd.filter(x => foreignStd(x, type) || mains(x) || degil(x));
+  const degil = (x: string) => /^(EK\s?\d|AfPS)/i.test(x) || /^(EN)?(IEC)?61000-4-|62321/.test(stdFam(x).replace('ENIEC', 'EN')) || (partial(x) && srcStd.some(y => !partial(y)));   // Alman GS kararları, deney yöntemleri (EMC 61000-4, RoHS 62321) ve yalnız bir madde için yapılmış deney beyana yazılmaz
+  let standards = srcStd.filter(x => !foreignStd(x, type) && !mains(x) && !degil(x)); const droppedStds = srcStd.filter(x => foreignStd(x, type) || mains(x) || /^(EK\s?\d|AfPS)/i.test(x));
+  // RoHS raporu varsa beyana uyumlaştırılmış standart EN IEC 63000 yazılır
+  if (dirs.some(d => dirKey(d) === '2011/65') && trD.concat(ceD).some(c => supports(c, '2011/65') === 'tam') && !standards.some(x => /63000|50581/.test(x))) standards = [...standards, 'EN IEC 63000:2018'];
   // Dosyada dayanak yoksa GTİP araştırmasının (yapay zekâ) önerdiği yönetmelik ve standartlar kullanılır; ekranda belirtilir
   let suggested = false;
   if (!dirs.length && ai?.regulations?.length) { dirs = ai.regulations.map(r => (r.match(/\(?(?:AB|EU|EC)\)?\s*\d{4}\/\d{1,4}|\d{4}\/\d{1,4}\/(?:AT|AB|EC|EU)/i)?.[0] ?? r)); suggested = true; }
@@ -97,7 +103,7 @@ export function buildDraft(f: AnyRec, group: AnyRec[], products: AnyRec[], docs:
   // Her direktif için dosyada sertifika / test raporu var mı? (Beyanın kendisi kanıt sayılmaz.)
   const evidence: Evidence[] = dirs.map(d => {
     if (dirKey(d) === '2023/1230' || (regOf(d)?.effective && isFuture(d, today))) { const has = [...ce, ...tr].filter(x => (x.ai_data.directives ?? []).some((y: string) => dirKey(String(y)) === dirKey(d))); return { dir: d, name: dirName(d)[1], status: has.length ? 'ok' : elimde(d) ? 'beyan' : isFuture(d, today) ? 'bilgi' : 'teyit', docs: has.map(x => x.original_name), missing: [], ask: isFuture(d, today) ? yeniNot(d) : DIR_ASK[dirKey(d)] ?? 'Üretici, ürünü yeni yönetmeliğe göre de değerlendirdiğini yazılı teyit etmeli.' }; }
-    const full = [...ce, ...tr].filter(x => supports(x.ai_data, d) === 'tam'), part = [...ce, ...tr].filter(x => supports(x.ai_data, d) === 'kismi');
+    const full = [...ceT, ...trT].filter(x => supports(x.ai_data, d) === 'tam'), part = [...ceT, ...trT].filter(x => supports(x.ai_data, d) === 'kismi');
     const cov = (l: AnyRec[], m: string) => l.some(x => covers(x.ai_data.models_covered, m) || (x.item_models ?? []).some((y: string) => covers([y], m)));
     const missing = models.filter(m => !cov(full, m));
     return { dir: d, name: dirName(d)[1], status: !missing.length ? 'ok' : elimde(d) ? 'beyan' : part.length || missing.length < models.length ? 'kismi' : 'yok', docs: [...full, ...part].map(x => x.original_name as string), missing, ask: DIR_ASK[dirKey(d)] ?? 'Dayanak belgeyi tedarikçiden isteyin.' };

@@ -5,7 +5,7 @@ import Karar from './Karar';
 import { dirKey } from '@/lib/directives';
 import { saveDraft } from './actions';
 import { checkDates, dirName, trDate, type Draft } from '@/lib/declaration';
-import { initialFields, lines } from '@/lib/beyan-alan';
+import { initialFields, lines, otoAlanlar, OTO } from '@/lib/beyan-alan';
 
 type Win = { lo: string | null; hi: string | null; suggest: string | null };
 
@@ -13,7 +13,9 @@ export default function DocDraftEditor({ no, today, draft, window: w, saved, imp
   no: string; today: string; draft: Draft; window: Win; imzali: boolean;
   saved: { date: string | null; fields: Record<string, string> } | null; importer: Record<string, string> | null;
 }) {
-  const sf = saved?.fields ?? {};
+  const sf = saved?.fields ?? {}, oto = otoAlanlar(draft, today);
+  // Eski usulde kaydedilmiş taslakta hangi satırın elle yazıldığı bilinmez: raporlardan yenilenir, eski hâli tek tuşla geri gelir
+  const eskiListe = !('oto' in sf) && (['directives', 'standards', 'basis'] as const).some(k => sf[k] != null && sf[k] !== oto[k]) ? sf : null;
   // Beyan imzalandığı gün tarihlenir: varsayılan bugün. Mal gemiye yüklendiyse yeni beyana yükleme öncesi tarih verilmez (geriye tarih atılmaz).
   const shipD = draft.dates.bl ?? draft.dates.etd;
   const [v, setV] = useState(() => initialFields(draft, sf, today, importer?.teknik ?? ''));
@@ -53,6 +55,8 @@ export default function DocDraftEditor({ no, today, draft, window: w, saved, imp
       </div>
       <div className="card" style={{ marginTop: 12 }}>
         <h2>Üretici ve ürün</h2>
+        {eskiListe && <div className="amsg o" style={{ maxWidth: 'none' }}>Bu taslak daha önce kaydedilmişti. Mevzuat, standart ve rapor listeleri dosyadaki güncel belgelerden yenilendi. <button type="button" className="btn sm" onClick={() => setV({ ...v, directives: eskiListe.directives ?? v.directives, standards: eskiListe.standards ?? v.standards, basis: eskiListe.basis ?? v.basis })}>Eski listeleri geri getir</button></div>}
+        {!eskiListe && OTO.some(k => k !== 'docNo' && v[k] !== oto[k]) && <div className="amsg w" style={{ maxWidth: 'none' }}>Bazı satırları elle değiştirdiniz; bunlar yeni raporlarla kendiliğinden değişmez. <button type="button" className="btn sm" onClick={() => setV({ ...v, ...oto })}>Raporlardan yeniden doldur</button></div>}
         <div className="form-grid">{inp('manufacturer', 'Üretici unvanı', true)}{inp('address', 'Üretici adresi', true)}{inp('productName', 'Ürün adı (İngilizce)', true)}{inp('brand', 'Marka')}{inp('model', 'Modeller', true)}{inp('serial', 'Seri no aralığı / parti')}{inp('year', 'Üretim yılı')}</div>
         {draft.suggested && <div className="amsg w" style={{ marginTop: 8 }}>Dosyada bu model için sertifika veya onaylı beyan olmadığından yönetmelik ve standartlar GTİP araştırmasının önerisinden alındı. Tedarikçinin test raporlarıyla karşılaştırıp düzeltin.</div>}
         {!lines(v.directives).length && <div className="amsg e" style={{ marginTop: 8 }}>Yönetmelik listesi boş. Ürün kartında zorunlu direktifleri seçin, CE / test raporunu yükleyin ya da bu ürünün GTİP'ini “Gümrük ve GTİP” sayfasında sorgulayın.</div>}
@@ -74,7 +78,7 @@ export default function DocDraftEditor({ no, today, draft, window: w, saved, imp
       </div>
       <ActionForm action={saveDraft} submit="Taslağı kaydet">
         <input type="hidden" name="no" value={no} /><input type="hidden" name="model" value={draft.key} /><input type="hidden" name="doc_date" value={date} />
-        <input type="hidden" name="fields" value={JSON.stringify(v)} /><input type="hidden" name="importer" value={JSON.stringify(imp)} />
+        <input type="hidden" name="fields" value={JSON.stringify({ ...v, oto })} /><input type="hidden" name="importer" value={JSON.stringify(imp)} />
       </ActionForm>
       <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap', alignItems: 'center' }}>
         <button type="button" className="btn k" disabled={bad} onClick={() => window.print()}>Yazdır / PDF olarak kaydet</button>
